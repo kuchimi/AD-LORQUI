@@ -659,25 +659,41 @@ export default function App() {
         .join(", ");
 
       const matchesRef = collection(db, `${basePath}/matches`);
-      let nextMatchesList = [];
+const matchesRef = collection(db, `${basePath}/matches`);
+      let nextMatchesList = [...matches];
 
-      if (actaFinal.matchId) {
-        const targetMatch = matches.find((m) => m.id === actaFinal.matchId);
-        const updatedPayload = {
-          round: actaFinal.jornada || targetMatch?.round || "Jornada",
-          opponent: actaFinal.rival,
-          date: actaFinal.date || targetMatch?.date || new Date().toISOString().split("T")[0],
-          time: actaFinal.time !== undefined ? actaFinal.time : (targetMatch?.time || ""),
-          isHome: actaFinal.isHome,
-          status: "played",
-          gf: Number(actaFinal.homeScore),
-          gc: Number(actaFinal.awayScore),
-          scorers: scorersSummary
-        };
-        await updateDoc(doc(matchesRef, actaFinal.matchId), updatedPayload);
-        nextMatchesList = matches.map((m) => (m.id === actaFinal.matchId ? { ...m, ...updatedPayload } : m));
-      } else {
-        const newPayload = {
+      if (!actaFinal.isFriendly) {
+        if (actaFinal.matchId) {
+          const targetMatch = matches.find((m) => m.id === actaFinal.matchId);
+          const updatedPayload = {
+            round: actaFinal.jornada || targetMatch?.round || "Jornada",
+            opponent: actaFinal.rival,
+            date: actaFinal.date || targetMatch?.date || new Date().toISOString().split("T")[0],
+            time: actaFinal.time !== undefined ? actaFinal.time : (targetMatch?.time || ""),
+            isHome: actaFinal.isHome,
+            status: "played",
+            gf: Number(actaFinal.homeScore),
+            gc: Number(actaFinal.awayScore),
+            scorers: scorersSummary
+          };
+          await updateDoc(doc(matchesRef, actaFinal.matchId), updatedPayload);
+          nextMatchesList = matches.map((m) => (m.id === actaFinal.matchId ? { ...m, ...updatedPayload } : m));
+        } else {
+          const newPayload = {
+            round: actaFinal.jornada || "Amistoso",
+            opponent: actaFinal.rival,
+            date: actaFinal.date || new Date().toISOString().split("T")[0],
+            time: actaFinal.time || "",
+            isHome: actaFinal.isHome,
+            status: "played",
+            gf: Number(actaFinal.homeScore),
+            gc: Number(actaFinal.awayScore),
+            scorers: scorersSummary
+          };
+          const created = await addDoc(matchesRef, newPayload);
+          nextMatchesList = [...matches, { id: created.id, ...newPayload }];
+        }
+      }
           round: actaFinal.jornada || "Amistoso",
           opponent: actaFinal.rival,
           date: actaFinal.date || new Date().toISOString().split("T")[0],
@@ -734,8 +750,12 @@ export default function App() {
         createdAt: new Date().toISOString()
       });
 
-      await syncStandingsFromAllResults(nextMatchesList, rivalResults);
-      showToast("¡Acta guardada en Resultados, Plantilla, Estadísticas y Clasificación!");
+     if (!actaFinal.isFriendly) {
+        await syncStandingsFromAllResults(nextMatchesList, rivalResults);
+        showToast("¡Acta guardada en Resultados, Plantilla, Estadísticas y Clasificación!");
+      } else {
+        showToast("¡Amistoso guardado (sin sumar a la liga ni clasificación)!");
+      }
     } catch (err) {
       console.error(err);
       showToast("Error al guardar el acta", "error");

@@ -1957,7 +1957,7 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'resultados' && (
+       {activeTab === 'resultados' && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
               <div>
@@ -1967,16 +1967,33 @@ export default function App() {
                 </p>
               </div>
               {coachMode && (
-                <button
-                  onClick={() => {
-                    setEditingMatch(null);
-                    setShowMatchModal(true);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] font-bold text-sm shadow-sm transition"
-                >
-                  <Plus className="w-5 h-5" />
-                  Subir Nuevo Partido / Resultado
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const matchesRef = collection(db, `${basePath}/matches`);
+                      await setDoc(doc(db, `${basePath}/team_config`, "main"), { deletedMatchIds: [] }, { merge: true });
+                      await Promise.all(
+                        INITIAL_MATCHES.map((m) => setDoc(doc(matchesRef, m.id), m, { merge: true }))
+                      );
+                      showToast("Las 34 jornadas oficiales de AD Lorquí están cargadas y visibles");
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-[#F1F3F5] font-bold text-xs shadow-sm transition"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Restaurar 34 Jornadas
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditingMatch(null);
+                      setShowMatchModal(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] font-bold text-sm shadow-sm transition"
+                  >
+                    <Plus className="w-5 h-5" />
+                    Subir Nuevo Partido / Resultado
+                  </button>
+                </div>
               )}
             </div>
 

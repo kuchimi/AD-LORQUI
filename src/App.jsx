@@ -693,8 +693,6 @@ export default function App() {
           nextMatchesList = [...matches, { id: created.id, ...newPayload }];
         }
       }
-      }
-
       const playersRef = collection(db, `${basePath}/players`);
       await Promise.all(
         actaFinal.players.map((liveP) => {

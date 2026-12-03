@@ -319,6 +319,7 @@ export default function MatchTracker({
   const [selectedCourtPlayerId, setSelectedCourtPlayerId] = useState(null);
   const [playerNoteDraft, setPlayerNoteDraft] = useState('');
   const [playerToSubOut, setPlayerToSubOut] = useState(null);
+  const [playerToMove, setPlayerToMove] = useState(null);
   const [goalAssistModal, setGoalAssistModal] = useState(null);
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
   const [savingToFirebase, setSavingToFirebase] = useState(false);
@@ -338,6 +339,7 @@ export default function MatchTracker({
 
   const openPlayerActionModal = (player) => {
     setPlayerToSubOut(null);
+    setPlayerToMove(null);
     setSelectedCourtPlayerId(player.id);
     setPlayerNoteDraft(player.note || '');
   };
@@ -482,6 +484,8 @@ export default function MatchTracker({
     setSubsUsed(0);
     setEvents([]);
     setSavedSuccess(false);
+    setPlayerToSubOut(null);
+    setPlayerToMove(null);
     setPhase('setup');
     notify('Partido descartado. Listo para nueva convocatoria.');
   };
@@ -564,6 +568,8 @@ export default function MatchTracker({
     setRivalScore(0);
     setEvents([]);
     setSavedSuccess(false);
+    setPlayerToSubOut(null);
+    setPlayerToMove(null);
     setPhase('live');
   };
 
@@ -592,6 +598,7 @@ export default function MatchTracker({
       return;
     }
     setSelectedCourtPlayerId(null);
+    setPlayerToMove(null);
     setPlayerToSubOut(player);
   };
 
@@ -630,6 +637,31 @@ export default function MatchTracker({
       ...prev
     ]);
     setPlayerToSubOut(null);
+  };
+
+  const handleMoveOnPitch = (targetSlotIdx, targetPlayer) => {
+    if (!playerToMove) return;
+
+    const fromIdx = pitchOrderIds.findIndex((id) => id === playerToMove.id);
+    if (fromIdx === -1 || fromIdx === targetSlotIdx) {
+      setPlayerToMove(null);
+      return;
+    }
+
+    setPitchOrderIds((prev) => {
+      const next = [...prev];
+      const displacedId = next[targetSlotIdx];
+      next[fromIdx] = displacedId || undefined;
+      next[targetSlotIdx] = playerToMove.id;
+      return next;
+    });
+
+    notify(
+      targetPlayer
+        ? `Intercambiados ${playerToMove.name} y ${targetPlayer.name}`
+        : `${playerToMove.name} movido de posición`
+    );
+    setPlayerToMove(null);
   };
 
   const handleRivalGoal = () => {
@@ -1239,13 +1271,28 @@ export default function MatchTracker({
             </div>
           )}
 
+          {playerToMove && (
+            <div className="bg-sky-500 text-slate-950 p-3 rounded-xl flex items-center justify-between gap-2">
+              <span className="text-xs font-black">
+                Moviendo a #{playerToMove.number} {playerToMove.name}. Toca otra posición o jugador en el campo:
+              </span>
+              <button
+                type="button"
+                onClick={() => setPlayerToMove(null)}
+                className="px-2.5 py-1 bg-slate-950 text-white rounded-lg text-xs font-bold shrink-0"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+
           <div className="bg-slate-900 border border-[#7A1C24]/60 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-xs font-black uppercase text-[#F1F3F5]">
                   Campo F11 • Estadísticas ({courtPlayers.length}/{STARTER_COUNT})
                 </span>
-                <p className="text-[11px] text-slate-400">Toca cualquier jugador en el campo para anotar o cambiar</p>
+                <p className="text-[11px] text-slate-400">Toca cualquier jugador en el campo para anotar, mover o cambiar</p>
               </div>
               <div className="flex items-center gap-1">
                 {Object.keys(PITCH_FORMATIONS).map((fmt) => (
@@ -1284,12 +1331,17 @@ export default function MatchTracker({
                 const pid = pitchOrderIds[idx];
                 const player = matchPlayers.find((p) => p.id === pid && p.onCourt);
                 const isSelectedSubOut = player && playerToSubOut?.id === player.id;
+                const isSelectedMove = player && playerToMove?.id === player.id;
 
                 return (
                   <button
                     key={`${formation}-${idx}`}
                     type="button"
                     onClick={() => {
+                      if (playerToMove) {
+                        handleMoveOnPitch(idx, player);
+                        return;
+                      }
                       if (!player) return;
                       if (playerToSubOut) {
                         notify('Elige un jugador del banquillo para completar el cambio');
@@ -1305,7 +1357,11 @@ export default function MatchTracker({
                         player
                           ? isSelectedSubOut
                             ? 'bg-amber-500 text-slate-950 border-white ring-2 ring-amber-300'
+                            : isSelectedMove
+                            ? 'bg-sky-500 text-slate-950 border-white ring-2 ring-sky-300'
                             : 'bg-[#7A1C24] text-[#F1F3F5] border-[#F1F3F5]'
+                          : playerToMove
+                          ? 'bg-sky-950/80 text-sky-200 border-dashed border-sky-300'
                           : 'bg-slate-950/60 text-slate-400 border-dashed border-[#F1F3F5]/40'
                       }`}
                     >
@@ -1631,11 +1687,26 @@ export default function MatchTracker({
               {selectedCourtPlayer.onCourt && (
                 <button
                   type="button"
+                  onClick={() => {
+                    const p = selectedCourtPlayer;
+                    setSelectedCourtPlayerId(null);
+                    setPlayerToSubOut(null);
+                    setPlayerToMove(p);
+                  }}
+                  className="py-2.5 px-2 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs flex items-center justify-center gap-1"
+                >
+                  MOVER
+                </button>
+              )}
+
+              {selectedCourtPlayer.onCourt && (
+                <button
+                  type="button"
                   disabled={selectedCourtPlayer.subbedOut || subsUsed >= MAX_SUBS}
                   onClick={() => startSubstitutionFlow(selectedCourtPlayer)}
-                  className="py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-40"
+                  className="col-span-2 sm:col-span-3 py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-40"
                 >
-                  <ArrowLeftRight className="w-3.5 h-3.5" /> CAMBIO
+                  <ArrowLeftRight className="w-3.5 h-3.5" /> CAMBIO DE BANQUILLO
                 </button>
               )}
             </div>

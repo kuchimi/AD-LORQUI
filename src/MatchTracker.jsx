@@ -1,0 +1,1405 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  CheckCircle2,
+  ArrowLeftRight,
+  Trash2,
+  Copy,
+  Check,
+  Database,
+  Plus,
+  Trophy,
+  X,
+  Flame,
+  StickyNote,
+  Ban
+} from 'lucide-react';
+
+const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
+const STARTER_COUNT = 11;
+const HALF_DURATION_MIN = 45;
+const MAX_SUBS = 5;
+
+const PITCH_FORMATIONS = {
+  '1-4-3-3': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'LD', top: '71%', left: '84%' },
+    { label: 'DFC', top: '75%', left: '62%' },
+    { label: 'DFC', top: '75%', left: '38%' },
+    { label: 'LI', top: '71%', left: '16%' },
+    { label: 'MC', top: '51%', left: '72%' },
+    { label: 'MCD', top: '55%', left: '50%' },
+    { label: 'MC', top: '51%', left: '28%' },
+    { label: 'ED', top: '25%', left: '80%' },
+    { label: 'DC', top: '17%', left: '50%' },
+    { label: 'EI', top: '25%', left: '20%' }
+  ],
+  '1-4-4-2': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'LD', top: '71%', left: '84%' },
+    { label: 'DFC', top: '75%', left: '62%' },
+    { label: 'DFC', top: '75%', left: '38%' },
+    { label: 'LI', top: '71%', left: '16%' },
+    { label: 'MD', top: '47%', left: '84%' },
+    { label: 'MC', top: '51%', left: '62%' },
+    { label: 'MC', top: '51%', left: '38%' },
+    { label: 'MI', top: '47%', left: '16%' },
+    { label: 'DC', top: '21%', left: '64%' },
+    { label: 'DC', top: '21%', left: '36%' }
+  ],
+  '1-4-2-3-1': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'LD', top: '71%', left: '84%' },
+    { label: 'DFC', top: '75%', left: '62%' },
+    { label: 'DFC', top: '75%', left: '38%' },
+    { label: 'LI', top: '71%', left: '16%' },
+    { label: 'MCD', top: '55%', left: '63%' },
+    { label: 'MCD', top: '55%', left: '37%' },
+    { label: 'ED', top: '35%', left: '82%' },
+    { label: 'MCO', top: '37%', left: '50%' },
+    { label: 'EI', top: '35%', left: '18%' },
+    { label: 'DC', top: '17%', left: '50%' }
+  ]
+};
+
+const formatTime = (totalSeconds) => {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+const formatDateES = (dateString) => {
+  if (!dateString) return '';
+  const parts = dateString.split('-');
+  if (parts.length !== 3) return dateString;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+};
+
+export default function MatchTracker({
+  teamName = 'AD LORQUÍ',
+  matches = [],
+  players = [],
+  nextMatchConfig = null,
+  onSaveLiveMatch,
+  onClose
+}) {
+  const playableMatches = useMemo(
+    () => matches.filter((m) => (m.opponent || '').trim().toUpperCase() !== 'DESCANSA'),
+    [matches]
+  );
+
+  const detectedMatch = useMemo(() => {
+    const pending = playableMatches.filter((m) => m.status !== 'played');
+    if (pending.length === 0) return playableMatches[playableMatches.length - 1] || null;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const todayMatch = pending.find((m) => m.date === todayStr);
+    if (todayMatch) return todayMatch;
+    return [...pending].sort((a, b) => (a.date || '').localeCompare(b.date || ''))[0];
+  }, [playableMatches]);
+
+  const resolveMatchDateAndTime = (matchObj) => {
+    if (!matchObj) {
+      return {
+        date: nextMatchConfig?.date || '',
+        time: nextMatchConfig?.time || '16:00'
+      };
+    }
+    const matchesNextMatch =
+      nextMatchConfig &&
+      ((nextMatchConfig.round || '').trim().toLowerCase() === (matchObj.round || '').trim().toLowerCase() ||
+        (nextMatchConfig.opponent || '').trim().toUpperCase() === (matchObj.opponent || '').trim().toUpperCase());
+
+    return {
+      date: matchObj.date || (matchesNextMatch ? nextMatchConfig.date : '') || '',
+      time: matchObj.time || (matchesNextMatch ? nextMatchConfig.time : '') || '16:00'
+    };
+  };
+
+  const initialDateTime = resolveMatchDateAndTime(detectedMatch);
+
+  const [selectedMatchId, setSelectedMatchId] = useState(detectedMatch?.id || '');
+  const [rivalName, setRivalName] = useState(detectedMatch?.opponent || 'RIVAL');
+  const [isHomeMatch, setIsHomeMatch] = useState(detectedMatch ? detectedMatch.isHome : true);
+  const [matchRound, setMatchRound] = useState(detectedMatch?.round || 'Jornada 1');
+  const [matchDate, setMatchDate] = useState(initialDateTime.date);
+  const [matchTime, setMatchTime] = useState(initialDateTime.time);
+
+  useEffect(() => {
+    if (detectedMatch && !selectedMatchId) {
+      const dt = resolveMatchDateAndTime(detectedMatch);
+      setSelectedMatchId(detectedMatch.id);
+      setRivalName(detectedMatch.opponent);
+      setIsHomeMatch(detectedMatch.isHome);
+      setMatchRound(detectedMatch.round);
+      setMatchDate(dt.date);
+      setMatchTime(dt.time);
+    }
+  }, [detectedMatch, selectedMatchId]);
+
+  const handleSelectCalendarMatch = (id) => {
+    setSelectedMatchId(id);
+    const found = playableMatches.find((m) => m.id === id);
+    if (found) {
+      const dt = resolveMatchDateAndTime(found);
+      setRivalName(found.opponent);
+      setIsHomeMatch(found.isHome);
+      setMatchRound(found.round);
+      setMatchDate(dt.date);
+      setMatchTime(dt.time);
+    }
+  };
+
+  const [roster, setRoster] = useState([]);
+  useEffect(() => {
+    setRoster((prev) => {
+      const prevMap = new Map(prev.map((item) => [item.id, item]));
+      return players.map((p, idx) => {
+        const existing = prevMap.get(p.id);
+        if (existing) {
+          return {
+            ...existing,
+            number: p.number,
+            name: p.name,
+            position: p.position || 'Jugador'
+          };
+        }
+        return {
+          id: p.id,
+          number: p.number,
+          name: p.name,
+          position: p.position || 'Jugador',
+          isCalledUp: true,
+          isStarter: prev.length === 0 && idx < STARTER_COUNT
+        };
+      });
+    });
+  }, [players]);
+
+  const [phase, setPhase] = useState('setup');
+  const halfDuration = HALF_DURATION_MIN;
+  const [periodIndex, setPeriodIndex] = useState(0);
+  const [isRunning, setIsRunning] = useState(false);
+  const [periodSeconds, setPeriodSeconds] = useState(0);
+  const [countDownMode, setCountDownMode] = useState(true);
+
+  const [ownScore, setOwnScore] = useState(0);
+  const [rivalScore, setRivalScore] = useState(0);
+
+  const [matchPlayers, setMatchPlayers] = useState([]);
+  const [pitchOrderIds, setPitchOrderIds] = useState([]);
+  const [formation, setFormation] = useState('1-4-3-3');
+  const [subsUsed, setSubsUsed] = useState(0);
+
+  const [events, setEvents] = useState([]);
+  const [selectedCourtPlayerId, setSelectedCourtPlayerId] = useState(null);
+  const [playerNoteDraft, setPlayerNoteDraft] = useState('');
+  const [playerToSubOut, setPlayerToSubOut] = useState(null);
+  const [goalAssistModal, setGoalAssistModal] = useState(null);
+  const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
+  const [savingToFirebase, setSavingToFirebase] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [bannerMsg, setBannerMsg] = useState(null);
+
+  const selectedCourtPlayer = useMemo(
+    () => matchPlayers.find((p) => p.id === selectedCourtPlayerId) || null,
+    [matchPlayers, selectedCourtPlayerId]
+  );
+
+  const openPlayerActionModal = (player) => {
+    setPlayerToSubOut(null);
+    setSelectedCourtPlayerId(player.id);
+    setPlayerNoteDraft(player.note || '');
+  };
+
+  const notify = (msg) => {
+    setBannerMsg(msg);
+    setTimeout(() => setBannerMsg(null), 2600);
+  };
+
+  useEffect(() => {
+    if (phase !== 'live' || !isRunning) return;
+    const interval = setInterval(() => {
+      setPeriodSeconds((prev) => prev + 1);
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.onCourt ? { ...p, secondsPlayed: p.secondsPlayed + 1 } : p))
+      );
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [phase, isRunning]);
+
+  const getCurrentMinuteLabel = () => {
+    const baseOffset = periodIndex >= 2 ? halfDuration : 0;
+    const min = Math.floor(periodSeconds / 60) + 1 + baseOffset;
+    return `${min}'`;
+  };
+
+  const toggleCallUp = (id) => {
+    setRoster((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        const next = !p.isCalledUp;
+        return { ...p, isCalledUp: next, isStarter: next ? p.isStarter : false };
+      })
+    );
+  };
+
+  const toggleStarter = (id) => {
+    const count = roster.filter((p) => p.isStarter).length;
+    setRoster((prev) =>
+      prev.map((p) => {
+        if (p.id !== id || !p.isCalledUp) return p;
+        if (!p.isStarter && count >= STARTER_COUNT) {
+          notify(`Ya hay ${STARTER_COUNT} titulares en el once`);
+          return p;
+        }
+        return { ...p, isStarter: !p.isStarter };
+      })
+    );
+  };
+
+  const handleStartMatch = () => {
+    const calledUp = roster.filter((p) => p.isCalledUp);
+    const starters = calledUp.filter((p) => p.isStarter);
+    if (starters.length !== STARTER_COUNT) {
+      notify(`Selecciona exactamente ${STARTER_COUNT} titulares para empezar`);
+      return;
+    }
+
+    setMatchPlayers(
+      calledUp.map((p) => ({
+        id: p.id,
+        number: p.number,
+        name: p.name,
+        position: p.position,
+        onCourt: p.isStarter,
+        subbedOut: false,
+        secondsPlayed: 0,
+        goals: 0,
+        assists: 0,
+        saves: 0,
+        missedPasses: 0,
+        yellowCards: 0,
+        redCards: 0,
+        note: ''
+      }))
+    );
+    setPitchOrderIds(starters.map((p) => p.id));
+    setSubsUsed(0);
+    setPeriodIndex(0);
+    setPeriodSeconds(0);
+    setIsRunning(false);
+    setOwnScore(0);
+    setRivalScore(0);
+    setEvents([]);
+    setSavedSuccess(false);
+    setPhase('live');
+  };
+
+  const handlePeriodControl = (newIdx) => {
+    setPeriodIndex(newIdx);
+    if (newIdx === 1) {
+      setIsRunning(false);
+      notify(`Descanso (${halfDuration} min por parte)`);
+    } else if (newIdx === 2) {
+      setPeriodSeconds(0);
+      setIsRunning(true);
+      notify(`Inicio 2ª Parte: Reloj a ${halfDuration}:00 en marcha`);
+    } else if (newIdx === 3) {
+      setIsRunning(false);
+      setPhase('summary');
+    }
+  };
+
+  const startSubstitutionFlow = (player) => {
+    if (player.subbedOut) {
+      notify(`${player.name} ya fue sustituido y no puede volver a entrar`);
+      return;
+    }
+    if (subsUsed >= MAX_SUBS) {
+      notify(`Ya se han realizado los ${MAX_SUBS} cambios permitidos`);
+      return;
+    }
+    setSelectedCourtPlayerId(null);
+    setPlayerToSubOut(player);
+  };
+
+  const completeSubstitution = (benchPlayer) => {
+    if (!playerToSubOut) return;
+    if (benchPlayer.subbedOut) {
+      notify(`${benchPlayer.name} ya salió sustituido y no puede reingresar`);
+      return;
+    }
+    if (subsUsed >= MAX_SUBS) {
+      notify(`Límite de ${MAX_SUBS} cambios alcanzado`);
+      return;
+    }
+
+    const outId = playerToSubOut.id;
+    const inId = benchPlayer.id;
+
+    setMatchPlayers((prev) =>
+      prev.map((p) => {
+        if (p.id === outId) return { ...p, onCourt: false, subbedOut: true };
+        if (p.id === inId) return { ...p, onCourt: true };
+        return p;
+      })
+    );
+    setPitchOrderIds((prev) => prev.map((id) => (id === outId ? inId : id)));
+    setSubsUsed((c) => c + 1);
+    setEvents((prev) => [
+      {
+        id: Date.now(),
+        minuteStr: getCurrentMinuteLabel(),
+        type: 'sub',
+        outId,
+        inId,
+        description: `Cambio: Entra #${benchPlayer.number} ${benchPlayer.name} por #${playerToSubOut.number} ${playerToSubOut.name}`
+      },
+      ...prev
+    ]);
+    setPlayerToSubOut(null);
+  };
+
+  const handleRivalGoal = () => {
+    setRivalScore((s) => s + 1);
+    setEvents((prev) => [
+      {
+        id: Date.now(),
+        minuteStr: getCurrentMinuteLabel(),
+        type: 'rival_goal',
+        description: `Gol de ${rivalName || 'Rival'}`
+      },
+      ...prev
+    ]);
+    notify(`Gol anotado para ${rivalName || 'Rival'}`);
+  };
+
+  const registerPlayerAction = (player, actionType, assistant = null) => {
+    const minLabel = getCurrentMinuteLabel();
+    if (actionType === 'goal') {
+      setOwnScore((s) => s + 1);
+      setMatchPlayers((prev) =>
+        prev.map((p) => {
+          if (p.id === player.id) return { ...p, goals: p.goals + 1 };
+          if (assistant && p.id === assistant.id) return { ...p, assists: p.assists + 1 };
+          return p;
+        })
+      );
+      setEvents((prev) => [
+        {
+          id: Date.now(),
+          minuteStr: minLabel,
+          type: 'goal',
+          playerId: player.id,
+          assistantId: assistant ? assistant.id : null,
+          description: assistant
+            ? `⚽ GOL de #${player.number} ${player.name} (Asist. #${assistant.number} ${assistant.name})`
+            : `⚽ GOL de #${player.number} ${player.name}`
+        },
+        ...prev
+      ]);
+      notify(`¡GOL de ${player.name}!`);
+    } else if (actionType === 'assist') {
+      setMatchPlayers((prev) => prev.map((p) => (p.id === player.id ? { ...p, assists: p.assists + 1 } : p)));
+      setEvents((prev) => [
+        { id: Date.now(), minuteStr: minLabel, type: 'assist', playerId: player.id, description: `👟 Asistencia de #${player.number} ${player.name}` },
+        ...prev
+      ]);
+      notify(`Asistencia sumada a ${player.name}`);
+    } else if (actionType === 'save') {
+      setMatchPlayers((prev) => prev.map((p) => (p.id === player.id ? { ...p, saves: p.saves + 1 } : p)));
+      setEvents((prev) => [
+        { id: Date.now(), minuteStr: minLabel, type: 'save', playerId: player.id, description: `🧤 Parada de #${player.number} ${player.name}` },
+        ...prev
+      ]);
+      notify(`Parada registrada para ${player.name}`);
+    } else if (actionType === 'missedPass') {
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.id === player.id ? { ...p, missedPasses: (p.missedPasses || 0) + 1 } : p))
+      );
+      setEvents((prev) => [
+        { id: Date.now(), minuteStr: minLabel, type: 'missedPass', playerId: player.id, description: `❌ Pase fallado de #${player.number} ${player.name}` },
+        ...prev
+      ]);
+      notify(`Pase fallado de ${player.name}`);
+    } else if (actionType === 'yellowCard') {
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.id === player.id ? { ...p, yellowCards: (p.yellowCards || 0) + 1 } : p))
+      );
+      setEvents((prev) => [
+        { id: Date.now(), minuteStr: minLabel, type: 'yellowCard', playerId: player.id, description: `🟨 Tarjeta amarilla para #${player.number} ${player.name}` },
+        ...prev
+      ]);
+      notify(`Amarilla para ${player.name}`);
+    } else if (actionType === 'redCard') {
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.id === player.id ? { ...p, redCards: (p.redCards || 0) + 1 } : p))
+      );
+      setEvents((prev) => [
+        { id: Date.now(), minuteStr: minLabel, type: 'redCard', playerId: player.id, description: `🟥 Tarjeta roja para #${player.number} ${player.name}` },
+        ...prev
+      ]);
+      notify(`Roja para ${player.name}`);
+    }
+    setSelectedCourtPlayerId(null);
+    setGoalAssistModal(null);
+  };
+
+  const handleSavePlayerNote = () => {
+    if (!selectedCourtPlayer) return;
+    const trimmed = playerNoteDraft.trim();
+    setMatchPlayers((prev) =>
+      prev.map((p) => (p.id === selectedCourtPlayer.id ? { ...p, note: trimmed } : p))
+    );
+    if (trimmed) {
+      setEvents((prev) => [
+        {
+          id: Date.now(),
+          minuteStr: getCurrentMinuteLabel(),
+          type: 'note',
+          playerId: selectedCourtPlayer.id,
+          description: `📝 Nota #${selectedCourtPlayer.number} ${selectedCourtPlayer.name}: "${trimmed}"`
+        },
+        ...prev
+      ]);
+      notify(`Nota guardada para ${selectedCourtPlayer.name}`);
+    } else {
+      notify(`Nota limpiada para ${selectedCourtPlayer.name}`);
+    }
+    setSelectedCourtPlayerId(null);
+  };
+
+  const deleteEvent = (ev) => {
+    if (ev.type === 'goal') {
+      setOwnScore((s) => Math.max(0, s - 1));
+      setMatchPlayers((prev) =>
+        prev.map((p) => {
+          if (p.id === ev.playerId) return { ...p, goals: Math.max(0, p.goals - 1) };
+          if (ev.assistantId && p.id === ev.assistantId) return { ...p, assists: Math.max(0, p.assists - 1) };
+          return p;
+        })
+      );
+    } else if (ev.type === 'rival_goal') {
+      setRivalScore((s) => Math.max(0, s - 1));
+    } else if (ev.type === 'assist') {
+      setMatchPlayers((prev) => prev.map((p) => (p.id === ev.playerId ? { ...p, assists: Math.max(0, p.assists - 1) } : p)));
+    } else if (ev.type === 'save') {
+      setMatchPlayers((prev) => prev.map((p) => (p.id === ev.playerId ? { ...p, saves: Math.max(0, p.saves - 1) } : p)));
+    } else if (ev.type === 'missedPass') {
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.id === ev.playerId ? { ...p, missedPasses: Math.max(0, (p.missedPasses || 0) - 1) } : p))
+      );
+    } else if (ev.type === 'yellowCard') {
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.id === ev.playerId ? { ...p, yellowCards: Math.max(0, (p.yellowCards || 0) - 1) } : p))
+      );
+    } else if (ev.type === 'redCard') {
+      setMatchPlayers((prev) =>
+        prev.map((p) => (p.id === ev.playerId ? { ...p, redCards: Math.max(0, (p.redCards || 0) - 1) } : p))
+      );
+    } else if (ev.type === 'sub' && ev.outId && ev.inId) {
+      setSubsUsed((c) => Math.max(0, c - 1));
+      setMatchPlayers((prev) =>
+        prev.map((p) => {
+          if (p.id === ev.outId) return { ...p, onCourt: true, subbedOut: false };
+          if (p.id === ev.inId) return { ...p, onCourt: false };
+          return p;
+        })
+      );
+      setPitchOrderIds((prev) => prev.map((id) => (id === ev.inId ? ev.outId : id)));
+    }
+    setEvents((prev) => prev.filter((item) => item.id !== ev.id));
+    notify('Evento deshecho');
+  };
+
+  const generateWhatsAppText = () => {
+    const scorers = matchPlayers
+      .filter((p) => p.goals > 0)
+      .map((p) => `${p.name} (${p.goals})`)
+      .join(', ');
+    const assisters = matchPlayers
+      .filter((p) => p.assists > 0)
+      .map((p) => `${p.name} (${p.assists})`)
+      .join(', ');
+    const resultEmoji =
+      ownScore > rivalScore ? '✅ VICTORIA' : ownScore < rivalScore ? '❌ DERROTA' : '🤝 EMPATE';
+
+    return [
+      `🏆 *ACTA DE PARTIDO - ${teamName}*`,
+      `📅 ${matchRound} (${formatDateES(matchDate)}${matchTime ? ` • ${matchTime} h` : ''})`,
+      `${resultEmoji}: *${teamName} ${ownScore} - ${rivalScore} ${rivalName}*`,
+      `🔄 *Cambios:* ${subsUsed}/${MAX_SUBS}`,
+      ``,
+      scorers ? `⚽ *Goles:* ${scorers}` : `⚽ *Goles:* Sin goles`,
+      assisters ? `👟 *Asistencias:* ${assisters}` : null,
+      ``,
+      `⏱️ *Minutos jugados:*`,
+      ...[...matchPlayers]
+        .sort((a, b) => b.secondsPlayed - a.secondsPlayed)
+        .map((p) => `• #${p.number} ${p.name}: ${formatTime(p.secondsPlayed)}`)
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  const handleCopyWhatsApp = () => {
+    const text = generateWhatsAppText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedWhatsApp(true);
+    setTimeout(() => setCopiedWhatsApp(false), 3000);
+  };
+
+  const handleSaveToPortal = async () => {
+    if (savingToFirebase || savedSuccess || typeof onSaveLiveMatch !== 'function') return;
+    setSavingToFirebase(true);
+    try {
+      await onSaveLiveMatch({
+        matchId: selectedMatchId,
+        jornada: matchRound,
+        date: matchDate,
+        time: matchTime,
+        rival: rivalName,
+        isHome: isHomeMatch,
+        homeScore: ownScore,
+        awayScore: rivalScore,
+        players: matchPlayers,
+        events
+      });
+      setSavedSuccess(true);
+    } finally {
+      setSavingToFirebase(false);
+    }
+  };
+
+  const totalPeriodSeconds = halfDuration * 60;
+  const displaySeconds = countDownMode ? Math.max(0, totalPeriodSeconds - periodSeconds) : periodSeconds;
+  const isOvertime = countDownMode && periodSeconds > totalPeriodSeconds;
+  const courtPlayers = matchPlayers.filter((p) => p.onCourt);
+  const benchPlayers = matchPlayers.filter((p) => !p.onCourt);
+  const formationSlots = PITCH_FORMATIONS[formation] || PITCH_FORMATIONS['1-4-3-3'];
+
+  return (
+    <div className="bg-slate-950 text-[#F1F3F5] rounded-3xl p-4 sm:p-6 shadow-2xl border border-[#E2E6EA]/15 max-w-2xl mx-auto select-none relative">
+      {bannerMsg && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/30 px-4 py-3 rounded-2xl shadow-2xl flex items-center justify-center gap-2 text-xs sm:text-sm font-black">
+          <Flame className="w-4 h-4 text-amber-300 shrink-0" />
+          <span>{bannerMsg}</span>
+        </div>
+      )}
+
+      {phase === 'setup' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/25 flex items-center justify-center shadow-lg shrink-0">
+                <Play className="w-5 h-5 fill-current" />
+              </div>
+              <div>
+                <h2 className="text-lg font-black text-[#F1F3F5] leading-tight">Modo Banquillo F11</h2>
+                <p className="text-[11px] text-[#E2E6EA]/75 font-bold">
+                  {teamName} • 2 partes × {halfDuration} min • Máx. {MAX_SUBS} cambios
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleStartMatch}
+              className="px-4 py-3 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-xs tracking-wide flex items-center gap-1.5 shadow-lg active:scale-95 transition shrink-0"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              COMENZAR PARTIDO
+            </button>
+          </div>
+
+          <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-4 space-y-3">
+            <div className="bg-[#7A1C24]/25 border border-[#7A1C24] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#F1F3F5]">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Partido del calendario • {matchRound}</span>
+                </div>
+                <p className="text-sm font-black text-[#F1F3F5] mt-0.5">
+                  {isHomeMatch ? `${teamName} vs ${rivalName}` : `${rivalName} vs ${teamName}`}
+                </p>
+                <p className="text-[11px] text-[#E2E6EA]/75">
+                  {formatDateES(matchDate)} {matchTime ? `• ${matchTime} h` : ''} • {isHomeMatch ? 'Jugamos en Casa' : 'Jugamos Fuera'}
+                </p>
+              </div>
+
+              <select
+                value={selectedMatchId}
+                onChange={(e) => handleSelectCalendarMatch(e.target.value)}
+                className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-[#F1F3F5] outline-none"
+              >
+                {playableMatches.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.round}: {m.opponent}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">
+                  Fecha del Partido
+                </label>
+                <input
+                  type="date"
+                  value={matchDate}
+                  onChange={(e) => setMatchDate(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">
+                  Hora del Partido
+                </label>
+                <input
+                  type="time"
+                  value={matchTime}
+                  onChange={(e) => setMatchTime(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-[#F1F3F5]">Convocatoria y Once Inicial</h3>
+                <p className="text-xs text-slate-400">Marca convocados y elige los {STARTER_COUNT} titulares</p>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black">
+                Titulares:{' '}
+                <span
+                  className={
+                    roster.filter((p) => p.isStarter).length === STARTER_COUNT
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
+                  }
+                >
+                  {roster.filter((p) => p.isStarter).length}/{STARTER_COUNT}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {roster.map((player) => (
+                <div
+                  key={player.id}
+                  className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
+                    player.isCalledUp
+                      ? 'bg-slate-950 border-slate-800'
+                      : 'bg-slate-950/30 border-slate-900 opacity-50'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleCallUp(player.id)}
+                    className="flex items-center gap-3 text-left flex-1"
+                  >
+                    <div
+                      className={`w-6 h-6 rounded-lg flex items-center justify-center border ${
+                        player.isCalledUp
+                          ? 'bg-[#7A1C24] border-[#F1F3F5]/40 text-[#F1F3F5]'
+                          : 'border-slate-700 bg-slate-900'
+                      }`}
+                    >
+                      {player.isCalledUp && <Check className="w-4 h-4 stroke-[3]" />}
+                    </div>
+                    <span className="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-black text-[#F1F3F5] text-xs">
+                      #{player.number}
+                    </span>
+                    <div>
+                      <div className="font-bold text-[#F1F3F5] text-sm">{player.name}</div>
+                      <div className="text-[11px] text-slate-400">{player.position}</div>
+                    </div>
+                  </button>
+
+                  {player.isCalledUp && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStarter(player.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase transition ${
+                        player.isStarter
+                          ? 'bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/30'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {player.isStarter ? 'Titular' : 'Banquillo'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {phase === 'live' && (
+        <div className="space-y-3.5">
+          <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setCountDownMode(!countDownMode)}
+                  className="text-left flex-1"
+                >
+                  <div className="text-[10px] font-black text-slate-400 uppercase">
+                    {PERIODS[periodIndex]} • {matchRound}
+                  </div>
+                  <div
+                    className={`text-3xl font-black tabular-nums leading-none mt-1 ${
+                      isOvertime ? 'text-amber-400' : isRunning ? 'text-emerald-400' : 'text-[#F1F3F5]'
+                    }`}
+                  >
+                    {isOvertime ? `+${formatTime(periodSeconds - totalPeriodSeconds)}` : formatTime(displaySeconds)}
+                  </div>
+                </button>
+
+                <div className="flex flex-col gap-1 ml-2">
+                  <button
+                    type="button"
+                    onClick={() => setPeriodSeconds((s) => Math.max(0, s + (countDownMode ? -60 : 60)))}
+                    className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-black text-[#F1F3F5]"
+                  >
+                    +1m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPeriodSeconds((s) => Math.max(0, s + (countDownMode ? 60 : -60)))}
+                    className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-black text-slate-400"
+                  >
+                    -1m
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsRunning(!isRunning)}
+                className={`h-20 px-4 rounded-xl font-black text-xs flex flex-col items-center justify-center gap-1 shadow-lg shrink-0 ${
+                  isRunning
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/25'
+                }`}
+              >
+                {isRunning ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current" />}
+                <span>{isRunning ? 'PAUSAR' : periodSeconds === 0 && periodIndex === 0 ? 'INICIO PARTIDO' : 'REANUDAR'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <div className="py-2 px-2 rounded-xl bg-slate-950 border border-slate-800 flex flex-col items-center justify-center">
+                <span className="text-[9px] font-black uppercase text-slate-400">Cambios F11</span>
+                <span className="text-xs font-black text-[#F1F3F5]">
+                  {subsUsed} / {MAX_SUBS}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handlePeriodControl(1)}
+                className={`py-2.5 px-2 rounded-xl text-[11px] font-black border flex flex-col items-center justify-center gap-0.5 ${
+                  periodIndex === 1
+                    ? 'bg-blue-600 border-blue-400 text-white'
+                    : 'bg-slate-950 border-slate-800 text-[#E2E6EA]'
+                }`}
+              >
+                <Pause className="w-3.5 h-3.5" />
+                <span>DESCANSO</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePeriodControl(2)}
+                className={`py-2.5 px-2 rounded-xl text-[11px] font-black border flex flex-col items-center justify-center gap-0.5 ${
+                  periodIndex === 2
+                    ? 'bg-[#7A1C24] border-[#F1F3F5]/40 text-[#F1F3F5]'
+                    : 'bg-slate-950 border-slate-800 text-[#F1F3F5]'
+                }`}
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>INICIO 2ª PARTE</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 items-center text-center gap-2 pt-1">
+              <div>
+                <span className="text-[10px] font-black uppercase text-[#E2E6EA]/75">Nosotros</span>
+                <div className="font-black text-xs text-[#F1F3F5] truncate">{teamName}</div>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-xl py-2 px-3 flex items-center justify-center gap-2">
+                <span className="text-3xl font-black text-[#F1F3F5] tabular-nums">{ownScore}</span>
+                <span className="text-slate-600 font-bold">-</span>
+                <span className="text-3xl font-black text-slate-300 tabular-nums">{rivalScore}</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase text-slate-400">Rival</span>
+                <div className="font-black text-xs text-slate-200 line-clamp-2">{rivalName}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => (events.length > 0 ? deleteEvent(events[0]) : notify('Nada que deshacer'))}
+                className="py-2.5 px-2 rounded-xl bg-slate-800 text-slate-300 font-bold text-[11px] flex items-center justify-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Deshacer
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRivalGoal}
+                className="py-2.5 px-2 rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-black text-[11px] flex items-center justify-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                GOL RIVAL
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePeriodControl(3)}
+                className="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-[#7A1C24] border border-slate-700 text-[#F1F3F5] font-black text-[11px] flex items-center justify-center gap-1"
+              >
+                <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                FINAL
+              </button>
+            </div>
+          </div>
+
+          {playerToSubOut && (
+            <div className="bg-amber-500 text-slate-950 p-3 rounded-xl flex items-center justify-between gap-2">
+              <span className="text-xs font-black">
+                Sale #{playerToSubOut.number} {playerToSubOut.name} (no podrá reentrar). Toca en el banquillo quién entra:
+              </span>
+              <button
+                type="button"
+                onClick={() => setPlayerToSubOut(null)}
+                className="px-2.5 py-1 bg-slate-950 text-white rounded-lg text-xs font-bold shrink-0"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+
+          {/* Campo táctico de Fútbol 11 para controlar estadísticas en vivo */}
+          <div className="bg-slate-900 border border-[#7A1C24]/60 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-black uppercase text-[#F1F3F5]">
+                  Campo F11 • Estadísticas ({courtPlayers.length}/{STARTER_COUNT})
+                </span>
+                <p className="text-[11px] text-slate-400">Toca cualquier jugador en el campo para anotar o cambiar</p>
+              </div>
+              <div className="flex items-center gap-1">
+                {Object.keys(PITCH_FORMATIONS).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setFormation(fmt)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-black transition ${
+                      formation === fmt
+                        ? 'bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/30'
+                        : 'bg-slate-950 text-slate-400 border border-slate-800'
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="relative w-full aspect-[3/4] rounded-2xl overflow-hidden border-2 border-[#E2E6EA]/25 bg-gradient-to-b from-emerald-900 via-emerald-800 to-emerald-900">
+              <div
+                className="absolute inset-0 opacity-20 pointer-events-none"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(to bottom, transparent, transparent 10%, rgba(0,0,0,0.35) 10%, rgba(0,0,0,0.35) 20%)'
+                }}
+              />
+              <div className="absolute inset-2.5 border-2 border-[#F1F3F5]/50 pointer-events-none">
+                <div className="absolute top-1/2 left-0 right-0 border-t-2 border-[#F1F3F5]/50" />
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border-2 border-[#F1F3F5]/50" />
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-40 h-16 border-b-2 border-x-2 border-[#F1F3F5]/50" />
+                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-40 h-16 border-t-2 border-x-2 border-[#F1F3F5]/50" />
+              </div>
+
+              {formationSlots.map((slot, idx) => {
+                const pid = pitchOrderIds[idx];
+                const player = matchPlayers.find((p) => p.id === pid && p.onCourt);
+                const isSelectedSubOut = player && playerToSubOut?.id === player.id;
+
+                return (
+                  <button
+                    key={`${formation}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      if (!player) return;
+                      if (playerToSubOut) {
+                        notify('Elige un jugador del banquillo para completar el cambio');
+                        return;
+                      }
+                      openPlayerActionModal(player);
+                    }}
+                    style={{ top: slot.top, left: slot.left }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10 active:scale-95 transition"
+                  >
+                    <div
+                      className={`relative w-10 h-10 rounded-full flex items-center justify-center font-black text-xs shadow-lg border-2 ${
+                        player
+                          ? isSelectedSubOut
+                            ? 'bg-amber-500 text-slate-950 border-white ring-2 ring-amber-300'
+                            : 'bg-[#7A1C24] text-[#F1F3F5] border-[#F1F3F5]'
+                          : 'bg-slate-950/60 text-slate-400 border-dashed border-[#F1F3F5]/40'
+                      }`}
+                    >
+                      {player ? player.number : slot.label}
+
+                      {player && (player.goals > 0 || player.assists > 0 || player.yellowCards > 0) && (
+                        <div className="absolute -top-2 -right-3 flex items-center gap-0.5 text-[9px] bg-slate-950/90 px-1 rounded-full border border-[#E2E6EA]/30">
+                          {player.goals > 0 && <span>⚽{player.goals}</span>}
+                          {player.assists > 0 && <span>👟{player.assists}</span>}
+                          {player.yellowCards > 0 && <span>🟨</span>}
+                        </div>
+                      )}
+                    </div>
+
+                    <span className="mt-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-[#F1F3F5] text-[10px] font-bold whitespace-nowrap border border-[#E2E6EA]/20">
+                      {player ? `${player.name} (${Math.floor(player.secondsPlayed / 60)}')` : slot.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-[#7A1C24]/40 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase text-[#F1F3F5]">En Campo ({courtPlayers.length})</span>
+              <span className="text-[11px] text-slate-400">Toca jugador para estadísticas y nota</span>
+            </div>
+
+            <div className="space-y-2">
+              {courtPlayers.map((player) => (
+                <div
+                  key={player.id}
+                  className={`flex items-center justify-between p-2.5 rounded-xl border ${
+                    playerToSubOut?.id === player.id ? 'bg-amber-500/20 border-amber-400' : 'bg-slate-950 border-slate-800'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openPlayerActionModal(player)}
+                    className="flex items-center gap-3 flex-1 text-left min-w-0"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-base flex items-center justify-center shrink-0">
+                      {player.number}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-sm text-[#F1F3F5] truncate">{player.name}</span>
+                        {player.goals > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-black">
+                            ⚽ {player.goals}
+                          </span>
+                        )}
+                        {player.assists > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px] font-black">
+                            👟 {player.assists}
+                          </span>
+                        )}
+                        {(player.saves || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-black">
+                            🧤 {player.saves}
+                          </span>
+                        )}
+                        {(player.missedPasses || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 text-[10px] font-black">
+                            ❌ {player.missedPasses}
+                          </span>
+                        )}
+                        {(player.yellowCards || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-300 text-[10px] font-black">
+                            🟨 {player.yellowCards}
+                          </span>
+                        )}
+                        {(player.redCards || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300 text-[10px] font-black">
+                            🟥 {player.redCards}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {player.note ? `📝 "${player.note}"` : player.position}
+                      </div>
+                    </div>
+                    <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-right shrink-0">
+                      <div className="text-[9px] uppercase text-slate-500 font-bold">Min</div>
+                      <div className="text-xs font-black tabular-nums text-emerald-400">
+                        {formatTime(player.secondsPlayed)}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => startSubstitutionFlow(player)}
+                    disabled={player.subbedOut || subsUsed >= MAX_SUBS}
+                    title="Cambiar jugador"
+                    className={`ml-2 p-2.5 rounded-xl shrink-0 ${
+                      player.subbedOut || subsUsed >= MAX_SUBS
+                        ? 'bg-slate-900 text-slate-600 cursor-not-allowed'
+                        : 'bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-300'
+                    }`}
+                  >
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-3.5 space-y-2">
+            <span className="text-xs font-black uppercase text-slate-400 block">Banquillo ({benchPlayers.length})</span>
+            <div className="space-y-1.5">
+              {benchPlayers.map((player) => (
+                <button
+                  key={player.id}
+                  type="button"
+                  disabled={Boolean(playerToSubOut && player.subbedOut)}
+                  onClick={() => {
+                    if (playerToSubOut) completeSubstitution(player);
+                    else openPlayerActionModal(player);
+                  }}
+                  className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left ${
+                    player.subbedOut
+                      ? 'bg-slate-950/40 border-slate-900 opacity-55'
+                      : playerToSubOut
+                      ? 'bg-amber-500/15 border-amber-400'
+                      : 'bg-slate-950/70 border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-slate-800 text-[#F1F3F5] font-black text-xs flex items-center justify-center shrink-0">
+                      #{player.number}
+                    </span>
+                    <div className="min-w-0">
+                      <span className="font-bold text-sm text-[#F1F3F5] block truncate">{player.name}</span>
+                      {player.subbedOut ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black text-rose-400">
+                          <Ban className="w-3 h-3" /> Sustituido (no reentra)
+                        </span>
+                      ) : (
+                        player.note && (
+                          <span className="text-[10px] text-amber-300/90 block truncate">📝 "{player.note}"</span>
+                        )
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs font-black tabular-nums text-slate-400">
+                      {formatTime(player.secondsPlayed)}
+                    </span>
+                    {playerToSubOut && !player.subbedOut && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[11px] font-black">
+                        ENTRAR
+                      </span>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {events.length > 0 && (
+            <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-3.5 space-y-2">
+              <span className="text-xs font-black uppercase text-slate-400 block">Eventos ({events.length})</span>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 px-3 py-2 rounded-xl text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[#F1F3F5] font-black">
+                        {ev.minuteStr}
+                      </span>
+                      <span className="truncate text-slate-200">{ev.description}</span>
+                    </div>
+                    <button type="button" onClick={() => deleteEvent(ev)} className="text-slate-500 hover:text-rose-400">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {selectedCourtPlayer && !goalAssistModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+          <div className="w-full max-w-md bg-slate-900 border-2 border-[#7A1C24] rounded-3xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-lg flex items-center justify-center">
+                  #{selectedCourtPlayer.number}
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-[#F1F3F5]">{selectedCourtPlayer.name}</h3>
+                  <p className="text-xs text-slate-400">Minutos: {formatTime(selectedCourtPlayer.secondsPlayed)}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCourtPlayerId(null)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setGoalAssistModal(selectedCourtPlayer)}
+                className="col-span-2 sm:col-span-3 py-3 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm flex items-center justify-center gap-2"
+              >
+                <span>⚽</span> GOL ({selectedCourtPlayer.goals || 0})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'assist')}
+                className="py-2.5 px-2 rounded-2xl bg-blue-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
+              >
+                <span>👟 ASIST. ({selectedCourtPlayer.assists || 0})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'save')}
+                className="py-2.5 px-2 rounded-2xl bg-cyan-700 text-white font-black text-xs flex flex-col items-center gap-0.5"
+              >
+                <span>🧤 PARADA ({selectedCourtPlayer.saves || 0})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'missedPass')}
+                className="py-2.5 px-2 rounded-2xl bg-orange-600/85 text-white font-black text-xs flex flex-col items-center gap-0.5"
+              >
+                <span>❌ PASE FALL. ({selectedCourtPlayer.missedPasses || 0})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'yellowCard')}
+                className="py-2.5 px-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs flex flex-col items-center gap-0.5"
+              >
+                <span>🟨 AMARILLA ({selectedCourtPlayer.yellowCards || 0})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'redCard')}
+                className="py-2.5 px-2 rounded-2xl bg-rose-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
+              >
+                <span>🟥 ROJA ({selectedCourtPlayer.redCards || 0})</span>
+              </button>
+
+              {selectedCourtPlayer.onCourt && (
+                <button
+                  type="button"
+                  disabled={selectedCourtPlayer.subbedOut || subsUsed >= MAX_SUBS}
+                  onClick={() => startSubstitutionFlow(selectedCourtPlayer)}
+                  className="py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-40"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" /> CAMBIO
+                </button>
+              )}
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3 space-y-2">
+              <label className="flex items-center gap-1.5 text-[11px] font-black uppercase text-amber-300">
+                <StickyNote className="w-3.5 h-3.5" />
+                Nota del jugador (Ej: perfil corporal / posición)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Escribe aquí una observación o corrección..."
+                value={playerNoteDraft}
+                onChange={(e) => setPlayerNoteDraft(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:ring-2 focus:ring-amber-400 outline-none resize-none"
+              />
+              <button
+                type="button"
+                onClick={handleSavePlayerNote}
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition"
+              >
+                GUARDAR NOTA DE {selectedCourtPlayer.name}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {goalAssistModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+          <div className="w-full max-w-md bg-slate-900 border-2 border-[#7A1C24] rounded-3xl p-5 space-y-4">
+            <div className="text-center">
+              <span className="text-xs font-black uppercase text-[#F1F3F5]">
+                ⚽ ¡Gol de #{goalAssistModal.number} {goalAssistModal.name}!
+              </span>
+              <h3 className="text-base font-black text-white mt-1">¿Quién dio la asistencia?</h3>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {courtPlayers
+                .filter((p) => p.id !== goalAssistModal.id)
+                .map((teammate) => (
+                  <button
+                    key={teammate.id}
+                    type="button"
+                    onClick={() => registerPlayerAction(goalAssistModal, 'goal', teammate)}
+                    className="p-3 rounded-xl bg-slate-950 hover:bg-[#7A1C24] border border-slate-800 text-left flex items-center gap-2"
+                  >
+                    <span className="font-black text-xs text-[#F1F3F5]">#{teammate.number}</span>
+                    <span className="font-bold text-xs text-white truncate">{teammate.name}</span>
+                  </button>
+                ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => registerPlayerAction(goalAssistModal, 'goal', null)}
+              className="w-full py-3.5 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm"
+            >
+              SIN ASISTENCIA
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === 'summary' && (
+        <div className="space-y-4">
+          <div className="bg-slate-900 border border-[#7A1C24] rounded-2xl p-5 text-center space-y-2">
+            <span className="text-xs font-black uppercase text-[#F1F3F5]">
+              Acta Final • {matchRound} {matchDate ? `• ${formatDateES(matchDate)}` : ''} {matchTime ? `(${matchTime} h)` : ''}
+            </span>
+            <div className="flex items-center justify-center gap-4">
+              <div className="flex-1 text-right font-black text-sm text-[#F1F3F5]">{teamName}</div>
+              <div className="px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-3xl font-black text-white">
+                {ownScore} - {rivalScore}
+              </div>
+              <div className="flex-1 text-left font-black text-sm text-slate-300">{rivalName}</div>
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-4 overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[440px]">
+              <thead>
+                <tr className="border-b border-slate-800 text-slate-400 uppercase">
+                  <th className="py-2">Jugador</th>
+                  <th className="py-2 text-center">Min</th>
+                  <th className="py-2 text-center">⚽</th>
+                  <th className="py-2 text-center">👟</th>
+                  <th className="py-2 text-center">🧤</th>
+                  <th className="py-2 text-center">❌Pase</th>
+                  <th className="py-2 text-center">🟨</th>
+                  <th className="py-2 text-center">🟥</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {[...matchPlayers]
+                  .sort((a, b) => b.secondsPlayed - a.secondsPlayed)
+                  .map((p) => (
+                    <React.Fragment key={p.id}>
+                      <tr>
+                        <td className="py-2.5 font-bold text-[#F1F3F5]">
+                          #{p.number} {p.name}
+                        </td>
+                        <td className="py-2.5 text-center font-black text-emerald-400">
+                          {formatTime(p.secondsPlayed)}
+                        </td>
+                        <td className="py-2.5 text-center font-black">{p.goals || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-blue-300">{p.assists || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-cyan-300">{p.saves || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-orange-300">{p.missedPasses || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-amber-300">{p.yellowCards || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-rose-400">{p.redCards || '-'}</td>
+                      </tr>
+                      {p.note && (
+                        <tr>
+                          <td colSpan={8} className="pb-2.5 pt-0 text-[11px] text-amber-300">
+                            📝 Nota: {p.note}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleSaveToPortal}
+              disabled={savingToFirebase || savedSuccess}
+              className={`w-full py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2 shadow-lg ${
+                savedSuccess
+                  ? 'bg-slate-800 text-emerald-400 border border-emerald-500/40'
+                  : 'bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25'
+              }`}
+            >
+              <Database className="w-5 h-5" />
+              {savedSuccess
+                ? '¡GUARDADO EN RESULTADOS, PLANTILLA, ESTADÍSTICAS Y CLASIFICACIÓN!'
+                : savingToFirebase
+                ? 'GUARDANDO...'
+                : 'GUARDAR ACTA Y ACTUALIZAR CLASIFICACIÓN'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyWhatsApp}
+              className="w-full py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-[#F1F3F5] font-black text-xs flex items-center justify-center gap-2"
+            >
+              {copiedWhatsApp ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedWhatsApp ? '¡COPIADO PARA WHATSAPP!' : 'COPIAR RESUMEN PARA WHATSAPP'}
+            </button>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPhase('live')}
+                className="py-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-xs font-bold"
+              >
+                Volver al partido
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="py-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-xs font-bold"
+              >
+                Cerrar Banquillo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

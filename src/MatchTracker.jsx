@@ -18,7 +18,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 
-const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v3';
+const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v4';
 const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
 const STARTER_COUNT = 11;
 const HALF_DURATION_MIN = 45;
@@ -293,6 +293,15 @@ export default function MatchTracker({
   const [ownScore, setOwnScore] = useState(initialBackup?.ownScore ?? 0);
   const [rivalScore, setRivalScore] = useState(initialBackup?.rivalScore ?? 0);
 
+  const [cornersConceded, setCornersConceded] = useState(initialBackup?.cornersConceded ?? 0);
+  const [cornersWon, setCornersWon] = useState(initialBackup?.cornersWon ?? 0);
+  const [shotsConceded, setShotsConceded] = useState(initialBackup?.shotsConceded ?? 0);
+  const [shotsOnTargetConceded, setShotsOnTargetConceded] = useState(
+    initialBackup?.shotsOnTargetConceded ?? 0
+  );
+  const [abpConceded, setAbpConceded] = useState(initialBackup?.abpConceded ?? 0);
+  const [abpWon, setAbpWon] = useState(initialBackup?.abpWon ?? 0);
+
   const [matchPlayers, setMatchPlayers] = useState(() => {
     const baseList = initialBackup?.matchPlayers || [];
     if (
@@ -370,6 +379,12 @@ export default function MatchTracker({
             countDownMode,
             ownScore,
             rivalScore,
+            cornersConceded,
+            cornersWon,
+            shotsConceded,
+            shotsOnTargetConceded,
+            abpConceded,
+            abpWon,
             matchPlayers,
             pitchOrderIds,
             formation,
@@ -397,6 +412,12 @@ export default function MatchTracker({
     countDownMode,
     ownScore,
     rivalScore,
+    cornersConceded,
+    cornersWon,
+    shotsConceded,
+    shotsOnTargetConceded,
+    abpConceded,
+    abpWon,
     matchPlayers,
     pitchOrderIds,
     formation,
@@ -505,6 +526,28 @@ export default function MatchTracker({
     return `${min}'`;
   };
 
+  const addTeamStat = (statKey, labelText) => {
+    const minLabel = getCurrentMinuteLabel();
+    if (statKey === 'cornerRecibido') setCornersConceded((c) => c + 1);
+    else if (statKey === 'cornerRealizado') setCornersWon((c) => c + 1);
+    else if (statKey === 'disparoRecibido') setShotsConceded((c) => c + 1);
+    else if (statKey === 'disparoPuertaRecibido') setShotsOnTargetConceded((c) => c + 1);
+    else if (statKey === 'abpRecibida') setAbpConceded((c) => c + 1);
+    else if (statKey === 'abpRealizada') setAbpWon((c) => c + 1);
+
+    setEvents((prev) => [
+      {
+        id: Date.now(),
+        minuteStr: minLabel,
+        type: 'team_stat',
+        statKey,
+        description: `${labelText}`
+      },
+      ...prev
+    ]);
+    notify(`${labelText} (${minLabel})`);
+  };
+
   const toggleCallUp = (id) => {
     setRoster((prev) =>
       prev.map((p) => {
@@ -553,7 +596,8 @@ export default function MatchTracker({
         goals: 0,
         assists: 0,
         saves: 0,
-        missedPasses: 0,
+        shotsTaken: 0,
+        shotsOnTarget: 0,
         yellowCards: 0,
         redCards: 0,
         note: ''
@@ -684,7 +728,14 @@ export default function MatchTracker({
       setOwnScore((s) => s + 1);
       setMatchPlayers((prev) =>
         prev.map((p) => {
-          if (p.id === player.id) return { ...p, goals: p.goals + 1 };
+          if (p.id === player.id) {
+            return {
+              ...p,
+              goals: p.goals + 1,
+              shotsTaken: (p.shotsTaken || 0) + 1,
+              shotsOnTarget: (p.shotsOnTarget || 0) + 1
+            };
+          }
           if (assistant && p.id === assistant.id) return { ...p, assists: p.assists + 1 };
           return p;
         })
@@ -717,15 +768,44 @@ export default function MatchTracker({
         ...prev
       ]);
       notify(`Parada registrada para ${player.name}`);
-    } else if (actionType === 'missedPass') {
+    } else if (actionType === 'shotTaken') {
       setMatchPlayers((prev) =>
-        prev.map((p) => (p.id === player.id ? { ...p, missedPasses: (p.missedPasses || 0) + 1 } : p))
+        prev.map((p) => (p.id === player.id ? { ...p, shotsTaken: (p.shotsTaken || 0) + 1 } : p))
       );
       setEvents((prev) => [
-        { id: Date.now(), minuteStr: minLabel, type: 'missedPass', playerId: player.id, description: `❌ Pase fallado de #${player.number} ${player.name}` },
+        {
+          id: Date.now(),
+          minuteStr: minLabel,
+          type: 'shotTaken',
+          playerId: player.id,
+          description: `🎯 Disparo realizado de #${player.number} ${player.name}`
+        },
         ...prev
       ]);
-      notify(`Pase fallado de ${player.name}`);
+      notify(`Disparo realizado de ${player.name}`);
+    } else if (actionType === 'shotOnTarget') {
+      setMatchPlayers((prev) =>
+        prev.map((p) =>
+          p.id === player.id
+            ? {
+                ...p,
+                shotsTaken: (p.shotsTaken || 0) + 1,
+                shotsOnTarget: (p.shotsOnTarget || 0) + 1
+              }
+            : p
+        )
+      );
+      setEvents((prev) => [
+        {
+          id: Date.now(),
+          minuteStr: minLabel,
+          type: 'shotOnTarget',
+          playerId: player.id,
+          description: `🥅 Disparo a puerta realizado de #${player.number} ${player.name}`
+        },
+        ...prev
+      ]);
+      notify(`Disparo a puerta realizado de ${player.name}`);
     } else if (actionType === 'yellowCard') {
       setMatchPlayers((prev) =>
         prev.map((p) => (p.id === player.id ? { ...p, yellowCards: (p.yellowCards || 0) + 1 } : p))
@@ -778,20 +858,46 @@ export default function MatchTracker({
       setOwnScore((s) => Math.max(0, s - 1));
       setMatchPlayers((prev) =>
         prev.map((p) => {
-          if (p.id === ev.playerId) return { ...p, goals: Math.max(0, p.goals - 1) };
+          if (p.id === ev.playerId) {
+            return {
+              ...p,
+              goals: Math.max(0, p.goals - 1),
+              shotsTaken: Math.max(0, (p.shotsTaken || 0) - 1),
+              shotsOnTarget: Math.max(0, (p.shotsOnTarget || 0) - 1)
+            };
+          }
           if (ev.assistantId && p.id === ev.assistantId) return { ...p, assists: Math.max(0, p.assists - 1) };
           return p;
         })
       );
     } else if (ev.type === 'rival_goal') {
       setRivalScore((s) => Math.max(0, s - 1));
+    } else if (ev.type === 'team_stat') {
+      if (ev.statKey === 'cornerRecibido') setCornersConceded((c) => Math.max(0, c - 1));
+      else if (ev.statKey === 'cornerRealizado') setCornersWon((c) => Math.max(0, c - 1));
+      else if (ev.statKey === 'disparoRecibido') setShotsConceded((c) => Math.max(0, c - 1));
+      else if (ev.statKey === 'disparoPuertaRecibido') setShotsOnTargetConceded((c) => Math.max(0, c - 1));
+      else if (ev.statKey === 'abpRecibida') setAbpConceded((c) => Math.max(0, c - 1));
+      else if (ev.statKey === 'abpRealizada') setAbpWon((c) => Math.max(0, c - 1));
     } else if (ev.type === 'assist') {
       setMatchPlayers((prev) => prev.map((p) => (p.id === ev.playerId ? { ...p, assists: Math.max(0, p.assists - 1) } : p)));
     } else if (ev.type === 'save') {
       setMatchPlayers((prev) => prev.map((p) => (p.id === ev.playerId ? { ...p, saves: Math.max(0, p.saves - 1) } : p)));
-    } else if (ev.type === 'missedPass') {
+    } else if (ev.type === 'shotTaken') {
       setMatchPlayers((prev) =>
-        prev.map((p) => (p.id === ev.playerId ? { ...p, missedPasses: Math.max(0, (p.missedPasses || 0) - 1) } : p))
+        prev.map((p) => (p.id === ev.playerId ? { ...p, shotsTaken: Math.max(0, (p.shotsTaken || 0) - 1) } : p))
+      );
+    } else if (ev.type === 'shotOnTarget') {
+      setMatchPlayers((prev) =>
+        prev.map((p) =>
+          p.id === ev.playerId
+            ? {
+                ...p,
+                shotsTaken: Math.max(0, (p.shotsTaken || 0) - 1),
+                shotsOnTarget: Math.max(0, (p.shotsOnTarget || 0) - 1)
+              }
+            : p
+        )
       );
     } else if (ev.type === 'yellowCard') {
       setMatchPlayers((prev) =>
@@ -833,6 +939,9 @@ export default function MatchTracker({
       `📅 ${isFriendly ? 'Amistoso' : matchRound} (${formatDateES(matchDate)}${matchTime ? ` • ${matchTime} h` : ''})`,
       `${resultEmoji}: *${teamName} ${ownScore} - ${rivalScore} ${rivalName}*`,
       `🔄 *Cambios:* ${subsUsed}/${MAX_SUBS}`,
+      `🚩 *Córners:* Realizados ${cornersWon} | Recibidos ${cornersConceded}`,
+      `🎯 *Disparos recibidos:* ${shotsConceded} (a puerta: ${shotsOnTargetConceded})`,
+      `📐 *Jugadas ABP:* Realizadas ${abpWon} | Recibidas ${abpConceded}`,
       ``,
       scorers ? `⚽ *Goles:* ${scorers}` : `⚽ *Goles:* Sin goles`,
       assisters ? `👟 *Asistencias:* ${assisters}` : null,
@@ -869,6 +978,14 @@ export default function MatchTracker({
         isHome: isHomeMatch,
         homeScore: ownScore,
         awayScore: rivalScore,
+        teamStats: {
+          cornersConceded,
+          cornersWon,
+          shotsConceded,
+          shotsOnTargetConceded,
+          abpConceded,
+          abpWon
+        },
         players: matchPlayers,
         events
       });
@@ -1106,6 +1223,31 @@ export default function MatchTracker({
 
       {phase === 'live' && (
         <div className="space-y-3.5">
+          {/* Pestañas superiores de Jugadas ABP */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => addTeamStat('abpRecibida', 'Jugada ABP recibida')}
+              className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-rose-950/50 border border-rose-500/35 text-rose-200 font-black text-[11px] flex items-center justify-between"
+            >
+              <span>ABP RECIBIDAS</span>
+              <span className="px-2 py-0.5 rounded-lg bg-rose-600/30 text-rose-300 tabular-nums">
+                {abpConceded}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => addTeamStat('abpRealizada', 'Jugada ABP realizada')}
+              className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-emerald-950/50 border border-emerald-500/35 text-emerald-200 font-black text-[11px] flex items-center justify-between"
+            >
+              <span>ABP REALIZADAS</span>
+              <span className="px-2 py-0.5 rounded-lg bg-emerald-600/30 text-emerald-300 tabular-nums">
+                {abpWon}
+              </span>
+            </button>
+          </div>
+
           <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-emerald-500/30 rounded-xl px-3 py-2 text-[11px]">
             <span className="flex items-center gap-1.5 font-bold text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -1207,6 +1349,45 @@ export default function MatchTracker({
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>INICIO 2ª PARTE</span>
+              </button>
+            </div>
+
+            {/* Estadísticas generales arriba */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => addTeamStat('cornerRecibido', 'Córner recibido')}
+                className="p-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left"
+              >
+                <div className="text-[9px] font-black uppercase text-slate-400">Córner recibido</div>
+                <div className="text-base font-black text-amber-300 tabular-nums">{cornersConceded}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => addTeamStat('cornerRealizado', 'Córner realizado')}
+                className="p-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left"
+              >
+                <div className="text-[9px] font-black uppercase text-slate-400">Córner realizado</div>
+                <div className="text-base font-black text-emerald-400 tabular-nums">{cornersWon}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => addTeamStat('disparoRecibido', 'Disparo recibido')}
+                className="p-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left"
+              >
+                <div className="text-[9px] font-black uppercase text-slate-400">Disparo recibido</div>
+                <div className="text-base font-black text-orange-300 tabular-nums">{shotsConceded}</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => addTeamStat('disparoPuertaRecibido', 'Disparo a puerta recibido')}
+                className="p-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left"
+              >
+                <div className="text-[9px] font-black uppercase text-slate-400">Disparo a puerta rec.</div>
+                <div className="text-base font-black text-rose-400 tabular-nums">{shotsOnTargetConceded}</div>
               </button>
             </div>
 
@@ -1425,9 +1606,14 @@ export default function MatchTracker({
                             🧤 {player.saves}
                           </span>
                         )}
-                        {(player.missedPasses || 0) > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 text-[10px] font-black">
-                            ❌ {player.missedPasses}
+                        {(player.shotsTaken || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-black">
+                            🎯 {player.shotsTaken}
+                          </span>
+                        )}
+                        {(player.shotsOnTarget || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-300 text-[10px] font-black">
+                            🥅 {player.shotsOnTarget}
                           </span>
                         )}
                         {(player.yellowCards || 0) > 0 && (
@@ -1635,11 +1821,11 @@ export default function MatchTracker({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setGoalAssistModal(selectedCourtPlayer)}
-                className="col-span-2 sm:col-span-3 py-3 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm flex items-center justify-center gap-2"
+                className="col-span-2 py-3 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm flex items-center justify-center gap-2"
               >
                 <span>⚽</span> GOL ({selectedCourtPlayer.goals || 0})
               </button>
@@ -1662,10 +1848,18 @@ export default function MatchTracker({
 
               <button
                 type="button"
-                onClick={() => registerPlayerAction(selectedCourtPlayer, 'missedPass')}
-                className="py-2.5 px-2 rounded-2xl bg-orange-600/85 text-white font-black text-xs flex flex-col items-center gap-0.5"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'shotTaken')}
+                className="py-2.5 px-2 rounded-2xl bg-indigo-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
               >
-                <span>❌ PASE FALL. ({selectedCourtPlayer.missedPasses || 0})</span>
+                <span>🎯 DISPARO REALIZADO ({selectedCourtPlayer.shotsTaken || 0})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerPlayerAction(selectedCourtPlayer, 'shotOnTarget')}
+                className="py-2.5 px-2 rounded-2xl bg-teal-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
+              >
+                <span>🥅 DISPARO A PUERTA REAL. ({selectedCourtPlayer.shotsOnTarget || 0})</span>
               </button>
 
               <button
@@ -1704,9 +1898,9 @@ export default function MatchTracker({
                   type="button"
                   disabled={selectedCourtPlayer.subbedOut || subsUsed >= MAX_SUBS}
                   onClick={() => startSubstitutionFlow(selectedCourtPlayer)}
-                  className="col-span-2 sm:col-span-3 py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-40"
+                  className="py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-40"
                 >
-                  <ArrowLeftRight className="w-3.5 h-3.5" /> CAMBIO DE BANQUILLO
+                  <ArrowLeftRight className="w-3.5 h-3.5" /> CAMBIO
                 </button>
               )}
             </div>
@@ -1785,10 +1979,17 @@ export default function MatchTracker({
               </div>
               <div className="flex-1 text-left font-black text-sm text-slate-300">{rivalName}</div>
             </div>
+            <div className="pt-2 flex flex-wrap justify-center gap-2 text-[11px] font-bold text-slate-300">
+              <span>Córners: {cornersWon} real. / {cornersConceded} rec.</span>
+              <span>•</span>
+              <span>Disp. rec.: {shotsConceded} ({shotsOnTargetConceded} a puerta)</span>
+              <span>•</span>
+              <span>ABP: {abpWon} real. / {abpConceded} rec.</span>
+            </div>
           </div>
 
           <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-4 overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[440px]">
+            <table className="w-full text-left text-xs min-w-[500px]">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400 uppercase">
                   <th className="py-2">Jugador</th>
@@ -1796,7 +1997,8 @@ export default function MatchTracker({
                   <th className="py-2 text-center">⚽</th>
                   <th className="py-2 text-center">👟</th>
                   <th className="py-2 text-center">🧤</th>
-                  <th className="py-2 text-center">❌Pase</th>
+                  <th className="py-2 text-center">🎯Disp.</th>
+                  <th className="py-2 text-center">🥅Puerta</th>
                   <th className="py-2 text-center">🟨</th>
                   <th className="py-2 text-center">🟥</th>
                 </tr>
@@ -1816,13 +2018,14 @@ export default function MatchTracker({
                         <td className="py-2.5 text-center font-black">{p.goals || '-'}</td>
                         <td className="py-2.5 text-center font-bold text-blue-300">{p.assists || '-'}</td>
                         <td className="py-2.5 text-center font-bold text-cyan-300">{p.saves || '-'}</td>
-                        <td className="py-2.5 text-center font-bold text-orange-300">{p.missedPasses || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-indigo-300">{p.shotsTaken || '-'}</td>
+                        <td className="py-2.5 text-center font-bold text-teal-300">{p.shotsOnTarget || '-'}</td>
                         <td className="py-2.5 text-center font-bold text-amber-300">{p.yellowCards || '-'}</td>
                         <td className="py-2.5 text-center font-bold text-rose-400">{p.redCards || '-'}</td>
                       </tr>
                       {p.note && (
                         <tr>
-                          <td colSpan={8} className="pb-2.5 pt-0 text-[11px] text-amber-300">
+                          <td colSpan={9} className="pb-2.5 pt-0 text-[11px] text-amber-300">
                             📝 Nota: {p.note}
                           </td>
                         </tr>

@@ -659,7 +659,6 @@ export default function App() {
         .join(", ");
 
       const matchesRef = collection(db, `${basePath}/matches`);
-const matchesRef = collection(db, `${basePath}/matches`);
       let nextMatchesList = [...matches];
 
       if (!actaFinal.isFriendly) {
@@ -694,18 +693,6 @@ const matchesRef = collection(db, `${basePath}/matches`);
           nextMatchesList = [...matches, { id: created.id, ...newPayload }];
         }
       }
-          round: actaFinal.jornada || "Amistoso",
-          opponent: actaFinal.rival,
-          date: actaFinal.date || new Date().toISOString().split("T")[0],
-          time: actaFinal.time || "",
-          isHome: actaFinal.isHome,
-          status: "played",
-          gf: Number(actaFinal.homeScore),
-          gc: Number(actaFinal.awayScore),
-          scorers: scorersSummary
-        };
-        const created = await addDoc(matchesRef, newPayload);
-        nextMatchesList = [...matches, { id: created.id, ...newPayload }];
       }
 
       const playersRef = collection(db, `${basePath}/players`);

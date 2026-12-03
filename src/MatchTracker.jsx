@@ -18,7 +18,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 
-const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v2';
+const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v3';
 const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
 const STARTER_COUNT = 11;
 const HALF_DURATION_MIN = 45;
@@ -79,6 +79,13 @@ const formatDateES = (dateString) => {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 };
 
+const parseDateMs = (dateStr) => {
+  if (!dateStr) return Number.POSITIVE_INFINITY;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return Number.POSITIVE_INFINITY;
+  return new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+};
+
 const readLiveBackup = () => {
   try {
     const raw = localStorage.getItem(LIVE_BACKUP_KEY);
@@ -103,19 +110,54 @@ export default function MatchTracker({
 }) {
   const initialBackup = useMemo(() => readLiveBackup(), []);
 
-  const playableMatches = useMemo(
-    () => matches.filter((m) => (m.opponent || '').trim().toUpperCase() !== 'DESCANSA'),
-    [matches]
-  );
+  const playableMatches = useMemo(() => {
+    return [...matches]
+      .filter((m) => (m.opponent || '').trim().toUpperCase() !== 'DESCANSA')
+      .sort((a, b) => {
+        const numA = parseInt((a.round || '').replace(/\D/g, ''), 10) || 0;
+        const numB = parseInt((b.round || '').replace(/\D/g, ''), 10) || 0;
+        if (numA !== numB) return numA - numB;
+        return (a.date || '').localeCompare(b.date || '');
+      });
+  }, [matches]);
 
   const detectedMatch = useMemo(() => {
+    if (playableMatches.length === 0) return null;
+
+    if (nextMatchConfig?.round || nextMatchConfig?.opponent) {
+      const matchedByConfig = playableMatches.find(
+        (m) =>
+          (nextMatchConfig.round &&
+            (m.round || '').trim().toLowerCase() === nextMatchConfig.round.trim().toLowerCase()) ||
+          (nextMatchConfig.opponent &&
+            (m.opponent || '').trim().toUpperCase() === nextMatchConfig.opponent.trim().toUpperCase())
+      );
+      if (matchedByConfig) return matchedByConfig;
+    }
+
+    const now = new Date();
+    const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const pending = playableMatches.filter((m) => m.status !== 'played');
-    if (pending.length === 0) return playableMatches[playableMatches.length - 1] || null;
-    const todayStr = new Date().toISOString().split('T')[0];
-    const todayMatch = pending.find((m) => m.date === todayStr);
-    if (todayMatch) return todayMatch;
-    return [...pending].sort((a, b) => (a.date || '').localeCompare(b.date || ''))[0];
-  }, [playableMatches]);
+    const pool = pending.length > 0 ? pending : playableMatches;
+
+    return [...pool].sort((a, b) => {
+      const msA = parseDateMs(a.date);
+      const msB = parseDateMs(b.date);
+      const isFutureA = msA >= todayStartMs;
+      const isFutureB = msB >= todayStartMs;
+
+      if (isFutureA && !isFutureB) return -1;
+      if (!isFutureA && isFutureB) return 1;
+
+      const distA = Number.isFinite(msA) ? Math.abs(msA - todayStartMs) : Number.POSITIVE_INFINITY;
+      const distB = Number.isFinite(msB) ? Math.abs(msB - todayStartMs) : Number.POSITIVE_INFINITY;
+      if (distA !== distB) return distA - distB;
+
+      const numA = parseInt((a.round || '').replace(/\D/g, ''), 10) || 0;
+      const numB = parseInt((b.round || '').replace(/\D/g, ''), 10) || 0;
+      return numA - numB;
+    })[0];
+  }, [playableMatches, nextMatchConfig]);
 
   const resolveMatchDateAndTime = (matchObj) => {
     if (!matchObj) {
@@ -153,17 +195,15 @@ export default function MatchTracker({
   const [matchTime, setMatchTime] = useState(initialBackup?.matchTime ?? initialDateTime.time);
 
   useEffect(() => {
-    if (initialBackup) return;
-    if (detectedMatch && !selectedMatchId) {
-      const dt = resolveMatchDateAndTime(detectedMatch);
-      setSelectedMatchId(detectedMatch.id);
-      setRivalName(detectedMatch.opponent);
-      setIsHomeMatch(detectedMatch.isHome);
-      setMatchRound(detectedMatch.round);
-      setMatchDate(dt.date);
-      setMatchTime(dt.time);
-    }
-  }, [detectedMatch, selectedMatchId, initialBackup]);
+    if (initialBackup || !detectedMatch) return;
+    const dt = resolveMatchDateAndTime(detectedMatch);
+    setSelectedMatchId(detectedMatch.id);
+    setRivalName(detectedMatch.opponent);
+    setIsHomeMatch(detectedMatch.isHome);
+    setMatchRound(detectedMatch.round);
+    setMatchDate(dt.date);
+    setMatchTime(dt.time);
+  }, [detectedMatch, initialBackup]);
 
   const handleSelectCalendarMatch = (id) => {
     setSelectedMatchId(id);
@@ -802,7 +842,7 @@ export default function MatchTracker({
               <div>
                 <h2 className="text-lg font-black text-[#F1F3F5] leading-tight">Modo Banquillo F11</h2>
                 <p className="text-[11px] text-[#E2E6EA]/75 font-bold">
-                  {teamName} • 2 partes × {halfDuration} min • Máx. {MAX_SUBS} cambios
+                  {teamName} • 2 partes × {halfDuration} min • Máx. {MAX_SUBS} cambios • {playableMatches.length} partidos
                 </p>
               </div>
             </div>
@@ -822,7 +862,7 @@ export default function MatchTracker({
               <div>
                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#F1F3F5]">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Partido del calendario • {matchRound}</span>
+                  <span>Partido más cercano a la fecha • {matchRound}</span>
                 </div>
                 <p className="text-sm font-black text-[#F1F3F5] mt-0.5">
                   {isHomeMatch ? `${teamName} vs ${rivalName}` : `${rivalName} vs ${teamName}`}
@@ -839,7 +879,7 @@ export default function MatchTracker({
               >
                 {playableMatches.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.round}: {m.opponent}
+                    {m.round} ({formatDateES(m.date)}): {m.opponent}
                   </option>
                 ))}
               </select>

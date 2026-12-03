@@ -823,7 +823,29 @@ export default function App() {
     const played = sortedMatches.filter((m) => m.status === "played");
     return played.length > 0 ? played[played.length - 1] : null;
   }, [sortedMatches]);
+const currentFeaturedMatch = useMemo(() => {
+    const playable = sortedMatches.filter(
+      (m) => (m.opponent || "").trim().toUpperCase() !== "DESCANSA"
+    );
+    if (playable.length === 0) return null;
 
+    const now = new Date();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const pending = playable.filter((m) => m.status !== "played");
+    const pool = pending.length > 0 ? pending : playable;
+
+    return [...pool].sort((a, b) => {
+      const msA = a.date ? new Date(a.date + "T00:00:00").getTime() : Number.POSITIVE_INFINITY;
+      const msB = b.date ? new Date(b.date + "T00:00:00").getTime() : Number.POSITIVE_INFINITY;
+      const futA = msA >= todayMs;
+      const futB = msB >= todayMs;
+      if (futA && !futB) return -1;
+      if (!futA && futB) return 1;
+      return Math.abs(msA - todayMs) - Math.abs(msB - todayMs);
+    })[0];
+  }, [sortedMatches]);
+
+  const activeHomeMatch = currentFeaturedMatch || activeHomeMatch;
   const recentForm = useMemo(() => {
     return sortedMatches
       .filter((m) => m.status === "played")
@@ -1621,7 +1643,7 @@ export default function App() {
           <MatchTracker
             teamName={teamConfig.teamName}
             matches={sortedMatches}
-            nextMatchConfig={teamConfig.nextMatch}
+            nextMatchConfig={activeHomeMatch}
             players={sortedPlayers}
             onSaveLiveMatch={handleSaveLiveMatchToPortal}
             onClose={() => setActiveTab('inicio')}
@@ -1633,7 +1655,7 @@ export default function App() {
             teamName={teamConfig.teamName}
             players={sortedPlayers}
             matches={sortedMatches}
-            nextMatchConfig={teamConfig.nextMatch}
+            nextMatchConfig={activeHomeMatch}
             matchStatsList={matchStatsList}
             onSaveMatchStats={handleSaveMatchStatsDoc}
             onDeleteMatchStats={handleDeleteMatchStatsDoc}
@@ -1647,7 +1669,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-4">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-[#F1F3F5]/15 text-[#F1F3F5] border border-[#F1F3F5]/30">
                     <Calendar className="w-3.5 h-3.5" />
-                    Próximo Partido • {teamConfig.nextMatch?.round || 'Jornada'}
+                    Próximo Partido • {activeHomeMatch?.round || 'Jornada'}
                   </span>
                   {coachMode && (
                     <button
@@ -1662,11 +1684,11 @@ export default function App() {
                 <div className="my-5 flex items-center justify-between gap-3">
                   <div className="flex-1 text-center flex flex-col items-center">
                     <div className="w-16 h-16 rounded-2xl bg-[#F1F3F5] p-1.5 shadow-md mb-2 flex items-center justify-center">
-                      {teamConfig.nextMatch?.isHome ? (
+                      {activeHomeMatch?.isHome (
                         <ClubCrest customLogoUrl={teamConfig.customLogoUrl} className="w-13 h-13" />
                       ) : (
                         <TeamBadge
-                          teamName={teamConfig.nextMatch?.opponent}
+                          teamName={activeHomeMatch?.opponent}
                           standings={standings}
                           ownTeamName={teamConfig.teamName}
                           ownLogoUrl={teamConfig.customLogoUrl}
@@ -1676,7 +1698,7 @@ export default function App() {
                     </div>
                     <span className="text-[11px] uppercase tracking-wider text-[#E2E6EA]/75 font-semibold block mb-0.5">Local</span>
                     <p className="text-sm sm:text-base font-extrabold leading-tight line-clamp-2">
-                      {teamConfig.nextMatch?.isHome ? teamConfig.teamName : teamConfig.nextMatch?.opponent}
+                      {activeHomeMatch?.isHome ? teamConfig.teamName : activeHomeMatch?.opponent}
                     </p>
                   </div>
 
@@ -1686,11 +1708,11 @@ export default function App() {
 
                   <div className="flex-1 text-center flex flex-col items-center">
                     <div className="w-16 h-16 rounded-2xl bg-[#F1F3F5] p-1.5 shadow-md mb-2 flex items-center justify-center">
-                      {!teamConfig.nextMatch?.isHome ? (
+                      {!activeHomeMatch?.isHome ? (
                         <ClubCrest customLogoUrl={teamConfig.customLogoUrl} className="w-13 h-13" />
                       ) : (
                         <TeamBadge
-                          teamName={teamConfig.nextMatch?.opponent}
+                          teamName={activeHomeMatch?.opponent}
                           standings={standings}
                           ownTeamName={teamConfig.teamName}
                           ownLogoUrl={teamConfig.customLogoUrl}
@@ -1700,7 +1722,7 @@ export default function App() {
                     </div>
                     <span className="text-[11px] uppercase tracking-wider text-[#E2E6EA]/75 font-semibold block mb-0.5">Visitante</span>
                     <p className="text-sm sm:text-base font-extrabold leading-tight line-clamp-2">
-                      {!teamConfig.nextMatch?.isHome ? teamConfig.teamName : teamConfig.nextMatch?.opponent}
+                      {!activeHomeMatch?.isHome ? teamConfig.teamName : activeHomeMatch?.opponent}
                     </p>
                   </div>
                 </div>
@@ -1708,14 +1730,14 @@ export default function App() {
                 <div className="pt-4 border-t border-[#F1F3F5]/20 flex flex-wrap items-center justify-between gap-2 text-xs text-[#E2E6EA]">
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-[#F1F3F5]" />
-                    <span>{formatDateES(teamConfig.nextMatch?.date)}{teamConfig.nextMatch?.time ? ` • ${teamConfig.nextMatch.time} h` : ''}</span>
+                    <span>{formatDateES(activeHomeMatch?.date)}{activeHomeMatch?.time ? ` • ${activeHomeMatch.time} h` : ''}</span>
                   </div>
                   <a
                     href={
-                      teamConfig.nextMatch?.mapsUrl?.trim()
-                        ? teamConfig.nextMatch.mapsUrl.trim()
+                      activeHomeMatch?.mapsUrl?.trim()
+                        ? activeHomeMatch.mapsUrl.trim()
                         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                            teamConfig.nextMatch?.venue || 'Campo Municipal Lorquí'
+                            activeHomeMatch?.venue || 'Campo Municipal Lorquí'
                           )}`
                     }
                     target="_blank"
@@ -1724,7 +1746,7 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 text-[#F1F3F5] hover:text-white underline decoration-[#F1F3F5]/50 underline-offset-2 font-semibold transition"
                   >
                     <MapPin className="w-4 h-4 text-[#F1F3F5] shrink-0" />
-                    <span>{teamConfig.nextMatch?.venue}</span>
+                    <span>{activeHomeMatch?.venue}</span>
                   </a>
                 </div>
               </div>

@@ -18,7 +18,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 
-const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v1';
+const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v2';
 const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
 const STARTER_COUNT = 11;
 const HALF_DURATION_MIN = 45;
@@ -204,18 +204,49 @@ export default function MatchTracker({
     });
   }, [players]);
 
-  // Si se recupera un partido guardado, arranca siempre pausado por seguridad
+  const initialElapsedFromBackup = useMemo(() => {
+    if (!initialBackup || initialBackup.phase !== 'live') {
+      return {
+        seconds: initialBackup?.periodSeconds ?? 0,
+        wasRunning: false
+      };
+    }
+    const baseSec = Number(initialBackup.periodSeconds) || 0;
+    if (initialBackup.isRunning && initialBackup.lastTickAt) {
+      const diffSec = Math.max(0, Math.floor((Date.now() - Number(initialBackup.lastTickAt)) / 1000));
+      return { seconds: baseSec + diffSec, wasRunning: true };
+    }
+    return { seconds: baseSec, wasRunning: false };
+  }, [initialBackup]);
+
   const [phase, setPhase] = useState(initialBackup?.phase || 'setup');
   const halfDuration = HALF_DURATION_MIN;
   const [periodIndex, setPeriodIndex] = useState(initialBackup?.periodIndex ?? 0);
-  const [isRunning, setIsRunning] = useState(false);
-  const [periodSeconds, setPeriodSeconds] = useState(initialBackup?.periodSeconds ?? 0);
+  const [isRunning, setIsRunning] = useState(initialElapsedFromBackup.wasRunning);
+  const [periodSeconds, setPeriodSeconds] = useState(initialElapsedFromBackup.seconds);
   const [countDownMode, setCountDownMode] = useState(initialBackup?.countDownMode ?? true);
 
   const [ownScore, setOwnScore] = useState(initialBackup?.ownScore ?? 0);
   const [rivalScore, setRivalScore] = useState(initialBackup?.rivalScore ?? 0);
 
-  const [matchPlayers, setMatchPlayers] = useState(initialBackup?.matchPlayers || []);
+  const [matchPlayers, setMatchPlayers] = useState(() => {
+    const baseList = initialBackup?.matchPlayers || [];
+    if (
+      initialBackup &&
+      initialBackup.phase === 'live' &&
+      initialBackup.isRunning &&
+      initialBackup.lastTickAt
+    ) {
+      const diffSec = Math.max(0, Math.floor((Date.now() - Number(initialBackup.lastTickAt)) / 1000));
+      if (diffSec > 0) {
+        return baseList.map((p) =>
+          p.onCourt ? { ...p, secondsPlayed: (Number(p.secondsPlayed) || 0) + diffSec } : p
+        );
+      }
+    }
+    return baseList;
+  });
+
   const [pitchOrderIds, setPitchOrderIds] = useState(initialBackup?.pitchOrderIds || []);
   const [formation, setFormation] = useState(initialBackup?.formation || '1-4-3-3');
   const [subsUsed, setSubsUsed] = useState(initialBackup?.subsUsed ?? 0);
@@ -229,11 +260,12 @@ export default function MatchTracker({
   const [savingToFirebase, setSavingToFirebase] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(initialBackup?.savedSuccess ?? false);
   const [bannerMsg, setBannerMsg] = useState(
-    initialBackup ? 'Partido recuperado en PAUSA con todas tus estadísticas intactas' : null
+    initialBackup ? 'Partido recuperado con todas las estadísticas intactas' : null
   );
   const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
   const [showDiscardConfirmModal, setShowDiscardConfirmModal] = useState(false);
   const allowBackNavigationRef = useRef(false);
+  const lastActiveTimestampRef = useRef(Date.now());
 
   const selectedCourtPlayer = useMemo(
     () => matchPlayers.find((p) => p.id === selectedCourtPlayerId) || null,
@@ -251,7 +283,6 @@ export default function MatchTracker({
     setTimeout(() => setBannerMsg(null), 3000);
   };
 
-  // 1. AUTOGUARDADO CONTINUO EN LOCALSTORAGE
   useEffect(() => {
     if (phase === 'live' || phase === 'summary') {
       try {
@@ -267,6 +298,8 @@ export default function MatchTracker({
             matchTime,
             periodIndex,
             periodSeconds,
+            isRunning,
+            lastTickAt: Date.now(),
             countDownMode,
             ownScore,
             rivalScore,
@@ -275,8 +308,7 @@ export default function MatchTracker({
             formation,
             subsUsed,
             events,
-            savedSuccess,
-            updatedAt: new Date().toISOString()
+            savedSuccess
           })
         );
       } catch {
@@ -293,6 +325,7 @@ export default function MatchTracker({
     matchTime,
     periodIndex,
     periodSeconds,
+    isRunning,
     countDownMode,
     ownScore,
     rivalScore,
@@ -304,7 +337,33 @@ export default function MatchTracker({
     savedSuccess
   ]);
 
-  // 2. BLOQUEO DEL BOTÓN / GESTO "ATRÁS" DEL MÓVIL DURANTE EL PARTIDO
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        lastActiveTimestampRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === 'visible' && phase === 'live' && isRunning) {
+        const elapsedSec = Math.max(
+          0,
+          Math.floor((Date.now() - lastActiveTimestampRef.current) / 1000)
+        );
+        if (elapsedSec > 0) {
+          setPeriodSeconds((prev) => prev + elapsedSec);
+          setMatchPlayers((prev) =>
+            prev.map((p) =>
+              p.onCourt ? { ...p, secondsPlayed: (Number(p.secondsPlayed) || 0) + elapsedSec } : p
+            )
+          );
+        }
+        lastActiveTimestampRef.current = Date.now();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [phase, isRunning]);
+
   useEffect(() => {
     if (phase !== 'live') return;
 
@@ -318,24 +377,15 @@ export default function MatchTracker({
       window.history.pushState({ liveMatchGuard: true }, '', window.location.href);
     };
 
-    const handleBeforeUnload = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-
     window.addEventListener('popstate', handlePopState);
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
+    return () => window.removeEventListener('popstate', handlePopState);
   }, [phase]);
 
-  // Cronómetro en vivo
   useEffect(() => {
     if (phase !== 'live' || !isRunning) return;
+    lastActiveTimestampRef.current = Date.now();
     const interval = setInterval(() => {
+      lastActiveTimestampRef.current = Date.now();
       setPeriodSeconds((prev) => prev + 1);
       setMatchPlayers((prev) =>
         prev.map((p) => (p.onCourt ? { ...p, secondsPlayed: p.secondsPlayed + 1 } : p))
@@ -896,11 +946,10 @@ export default function MatchTracker({
 
       {phase === 'live' && (
         <div className="space-y-3.5">
-          {/* Indicador de autoguardado activo + botón reiniciar */}
           <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-emerald-500/30 rounded-xl px-3 py-2 text-[11px]">
             <span className="flex items-center gap-1.5 font-bold text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Autoguardado activo (protegido contra botón atrás)</span>
+              <span>Sigue activo al cambiar de ventana y autoguardado en marcha</span>
             </span>
             <button
               type="button"
@@ -1062,7 +1111,6 @@ export default function MatchTracker({
             </div>
           )}
 
-          {/* Campo táctico de Fútbol 11 para controlar estadísticas en vivo */}
           <div className="bg-slate-900 border border-[#7A1C24]/60 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1317,7 +1365,6 @@ export default function MatchTracker({
         </div>
       )}
 
-      {/* MODAL DE PROTECCIÓN ANTE BOTÓN "ATRÁS" DEL MÓVIL */}
       {showExitConfirmModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-slate-900 border-2 border-amber-400 rounded-3xl p-5 space-y-4 shadow-2xl">
@@ -1326,9 +1373,9 @@ export default function MatchTracker({
                 <ShieldAlert className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-black text-[#F1F3F5]">Partido Pausado por Seguridad</h3>
+                <h3 className="text-base font-black text-[#F1F3F5]">Aviso al pulsar Atrás</h3>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Has pulsado atrás. Tus estadísticas y minutos están guardados en el teléfono.
+                  El partido sigue guardado en el teléfono. Puedes volver al partido o salir sin perder datos.
                 </p>
               </div>
             </div>
@@ -1353,7 +1400,6 @@ export default function MatchTracker({
         </div>
       )}
 
-      {/* MODAL DE CONFIRMACIÓN PARA DESCARTAR PARTIDO EN CURSO */}
       {showDiscardConfirmModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-slate-900 border-2 border-rose-500 rounded-3xl p-5 space-y-4 shadow-2xl">

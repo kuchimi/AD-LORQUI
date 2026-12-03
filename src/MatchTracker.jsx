@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Play,
   Pause,
@@ -14,9 +14,11 @@ import {
   X,
   Flame,
   StickyNote,
-  Ban
+  Ban,
+  ShieldAlert
 } from 'lucide-react';
 
+const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v1';
 const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
 const STARTER_COUNT = 11;
 const HALF_DURATION_MIN = 45;
@@ -77,6 +79,20 @@ const formatDateES = (dateString) => {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 };
 
+const readLiveBackup = () => {
+  try {
+    const raw = localStorage.getItem(LIVE_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && (parsed.phase === 'live' || parsed.phase === 'summary')) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 export default function MatchTracker({
   teamName = 'AD LORQUÍ',
   matches = [],
@@ -85,6 +101,8 @@ export default function MatchTracker({
   onSaveLiveMatch,
   onClose
 }) {
+  const initialBackup = useMemo(() => readLiveBackup(), []);
+
   const playableMatches = useMemo(
     () => matches.filter((m) => (m.opponent || '').trim().toUpperCase() !== 'DESCANSA'),
     [matches]
@@ -119,14 +137,23 @@ export default function MatchTracker({
 
   const initialDateTime = resolveMatchDateAndTime(detectedMatch);
 
-  const [selectedMatchId, setSelectedMatchId] = useState(detectedMatch?.id || '');
-  const [rivalName, setRivalName] = useState(detectedMatch?.opponent || 'RIVAL');
-  const [isHomeMatch, setIsHomeMatch] = useState(detectedMatch ? detectedMatch.isHome : true);
-  const [matchRound, setMatchRound] = useState(detectedMatch?.round || 'Jornada 1');
-  const [matchDate, setMatchDate] = useState(initialDateTime.date);
-  const [matchTime, setMatchTime] = useState(initialDateTime.time);
+  const [selectedMatchId, setSelectedMatchId] = useState(
+    initialBackup?.selectedMatchId ?? detectedMatch?.id ?? ''
+  );
+  const [rivalName, setRivalName] = useState(
+    initialBackup?.rivalName ?? detectedMatch?.opponent ?? 'RIVAL'
+  );
+  const [isHomeMatch, setIsHomeMatch] = useState(
+    initialBackup?.isHomeMatch ?? (detectedMatch ? detectedMatch.isHome : true)
+  );
+  const [matchRound, setMatchRound] = useState(
+    initialBackup?.matchRound ?? detectedMatch?.round ?? 'Jornada 1'
+  );
+  const [matchDate, setMatchDate] = useState(initialBackup?.matchDate ?? initialDateTime.date);
+  const [matchTime, setMatchTime] = useState(initialBackup?.matchTime ?? initialDateTime.time);
 
   useEffect(() => {
+    if (initialBackup) return;
     if (detectedMatch && !selectedMatchId) {
       const dt = resolveMatchDateAndTime(detectedMatch);
       setSelectedMatchId(detectedMatch.id);
@@ -136,7 +163,7 @@ export default function MatchTracker({
       setMatchDate(dt.date);
       setMatchTime(dt.time);
     }
-  }, [detectedMatch, selectedMatchId]);
+  }, [detectedMatch, selectedMatchId, initialBackup]);
 
   const handleSelectCalendarMatch = (id) => {
     setSelectedMatchId(id);
@@ -177,30 +204,36 @@ export default function MatchTracker({
     });
   }, [players]);
 
-  const [phase, setPhase] = useState('setup');
+  // Si se recupera un partido guardado, arranca siempre pausado por seguridad
+  const [phase, setPhase] = useState(initialBackup?.phase || 'setup');
   const halfDuration = HALF_DURATION_MIN;
-  const [periodIndex, setPeriodIndex] = useState(0);
+  const [periodIndex, setPeriodIndex] = useState(initialBackup?.periodIndex ?? 0);
   const [isRunning, setIsRunning] = useState(false);
-  const [periodSeconds, setPeriodSeconds] = useState(0);
-  const [countDownMode, setCountDownMode] = useState(true);
+  const [periodSeconds, setPeriodSeconds] = useState(initialBackup?.periodSeconds ?? 0);
+  const [countDownMode, setCountDownMode] = useState(initialBackup?.countDownMode ?? true);
 
-  const [ownScore, setOwnScore] = useState(0);
-  const [rivalScore, setRivalScore] = useState(0);
+  const [ownScore, setOwnScore] = useState(initialBackup?.ownScore ?? 0);
+  const [rivalScore, setRivalScore] = useState(initialBackup?.rivalScore ?? 0);
 
-  const [matchPlayers, setMatchPlayers] = useState([]);
-  const [pitchOrderIds, setPitchOrderIds] = useState([]);
-  const [formation, setFormation] = useState('1-4-3-3');
-  const [subsUsed, setSubsUsed] = useState(0);
+  const [matchPlayers, setMatchPlayers] = useState(initialBackup?.matchPlayers || []);
+  const [pitchOrderIds, setPitchOrderIds] = useState(initialBackup?.pitchOrderIds || []);
+  const [formation, setFormation] = useState(initialBackup?.formation || '1-4-3-3');
+  const [subsUsed, setSubsUsed] = useState(initialBackup?.subsUsed ?? 0);
 
-  const [events, setEvents] = useState([]);
+  const [events, setEvents] = useState(initialBackup?.events || []);
   const [selectedCourtPlayerId, setSelectedCourtPlayerId] = useState(null);
   const [playerNoteDraft, setPlayerNoteDraft] = useState('');
   const [playerToSubOut, setPlayerToSubOut] = useState(null);
   const [goalAssistModal, setGoalAssistModal] = useState(null);
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
   const [savingToFirebase, setSavingToFirebase] = useState(false);
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [bannerMsg, setBannerMsg] = useState(null);
+  const [savedSuccess, setSavedSuccess] = useState(initialBackup?.savedSuccess ?? false);
+  const [bannerMsg, setBannerMsg] = useState(
+    initialBackup ? 'Partido recuperado en PAUSA con todas tus estadísticas intactas' : null
+  );
+  const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
+  const [showDiscardConfirmModal, setShowDiscardConfirmModal] = useState(false);
+  const allowBackNavigationRef = useRef(false);
 
   const selectedCourtPlayer = useMemo(
     () => matchPlayers.find((p) => p.id === selectedCourtPlayerId) || null,
@@ -215,9 +248,91 @@ export default function MatchTracker({
 
   const notify = (msg) => {
     setBannerMsg(msg);
-    setTimeout(() => setBannerMsg(null), 2600);
+    setTimeout(() => setBannerMsg(null), 3000);
   };
 
+  // 1. AUTOGUARDADO CONTINUO EN LOCALSTORAGE
+  useEffect(() => {
+    if (phase === 'live' || phase === 'summary') {
+      try {
+        localStorage.setItem(
+          LIVE_BACKUP_KEY,
+          JSON.stringify({
+            phase,
+            selectedMatchId,
+            rivalName,
+            isHomeMatch,
+            matchRound,
+            matchDate,
+            matchTime,
+            periodIndex,
+            periodSeconds,
+            countDownMode,
+            ownScore,
+            rivalScore,
+            matchPlayers,
+            pitchOrderIds,
+            formation,
+            subsUsed,
+            events,
+            savedSuccess,
+            updatedAt: new Date().toISOString()
+          })
+        );
+      } catch {
+        // Ignorar errores de cuota
+      }
+    }
+  }, [
+    phase,
+    selectedMatchId,
+    rivalName,
+    isHomeMatch,
+    matchRound,
+    matchDate,
+    matchTime,
+    periodIndex,
+    periodSeconds,
+    countDownMode,
+    ownScore,
+    rivalScore,
+    matchPlayers,
+    pitchOrderIds,
+    formation,
+    subsUsed,
+    events,
+    savedSuccess
+  ]);
+
+  // 2. BLOQUEO DEL BOTÓN / GESTO "ATRÁS" DEL MÓVIL DURANTE EL PARTIDO
+  useEffect(() => {
+    if (phase !== 'live') return;
+
+    allowBackNavigationRef.current = false;
+    window.history.pushState({ liveMatchGuard: true }, '', window.location.href);
+
+    const handlePopState = () => {
+      if (allowBackNavigationRef.current) return;
+      setIsRunning(false);
+      setShowExitConfirmModal(true);
+      window.history.pushState({ liveMatchGuard: true }, '', window.location.href);
+    };
+
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [phase]);
+
+  // Cronómetro en vivo
   useEffect(() => {
     if (phase !== 'live' || !isRunning) return;
     const interval = setInterval(() => {
@@ -228,6 +343,41 @@ export default function MatchTracker({
     }, 1000);
     return () => clearInterval(interval);
   }, [phase, isRunning]);
+
+  const clearLiveBackup = () => {
+    try {
+      localStorage.removeItem(LIVE_BACKUP_KEY);
+    } catch {
+      // Ignorar
+    }
+  };
+
+  const handleDiscardLiveMatch = () => {
+    clearLiveBackup();
+    setShowDiscardConfirmModal(false);
+    setShowExitConfirmModal(false);
+    setIsRunning(false);
+    setPeriodIndex(0);
+    setPeriodSeconds(0);
+    setOwnScore(0);
+    setRivalScore(0);
+    setMatchPlayers([]);
+    setPitchOrderIds([]);
+    setSubsUsed(0);
+    setEvents([]);
+    setSavedSuccess(false);
+    setPhase('setup');
+    notify('Partido descartado. Listo para nueva convocatoria.');
+  };
+
+  const handleSafeExitPause = () => {
+    setIsRunning(false);
+    setShowExitConfirmModal(false);
+    allowBackNavigationRef.current = true;
+    if (typeof onClose === 'function') {
+      onClose();
+    }
+  };
 
   const getCurrentMinuteLabel = () => {
     const baseOffset = periodIndex >= 2 ? halfDuration : 0;
@@ -570,6 +720,7 @@ export default function MatchTracker({
         events
       });
       setSavedSuccess(true);
+      clearLiveBackup();
     } finally {
       setSavingToFirebase(false);
     }
@@ -745,6 +896,24 @@ export default function MatchTracker({
 
       {phase === 'live' && (
         <div className="space-y-3.5">
+          {/* Indicador de autoguardado activo + botón reiniciar */}
+          <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-emerald-500/30 rounded-xl px-3 py-2 text-[11px]">
+            <span className="flex items-center gap-1.5 font-bold text-emerald-400">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Autoguardado activo (protegido contra botón atrás)</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsRunning(false);
+                setShowDiscardConfirmModal(true);
+              }}
+              className="text-rose-400 hover:text-rose-300 font-black underline shrink-0"
+            >
+              Nuevo / Descartar
+            </button>
+          </div>
+
           <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2.5">
               <div className="flex-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
@@ -1148,6 +1317,72 @@ export default function MatchTracker({
         </div>
       )}
 
+      {/* MODAL DE PROTECCIÓN ANTE BOTÓN "ATRÁS" DEL MÓVIL */}
+      {showExitConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-slate-900 border-2 border-amber-400 rounded-3xl p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#F1F3F5]">Partido Pausado por Seguridad</h3>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Has pulsado atrás. Tus estadísticas y minutos están guardados en el teléfono.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirmModal(false)}
+                className="w-full py-3 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-xs"
+              >
+                SEGUIR EN EL PARTIDO
+              </button>
+              <button
+                type="button"
+                onClick={handleSafeExitPause}
+                className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-black text-xs"
+              >
+                SALIR MANTENIENDO EL PARTIDO GUARDADO
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN PARA DESCARTAR PARTIDO EN CURSO */}
+      {showDiscardConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-slate-900 border-2 border-rose-500 rounded-3xl p-5 space-y-4 shadow-2xl">
+            <div>
+              <h3 className="text-base font-black text-[#F1F3F5]">¿Descartar este partido en curso?</h3>
+              <p className="text-xs text-slate-300 mt-1">
+                Se borrarán el marcador, los minutos y los eventos actuales que aún no hayas guardado en el acta final.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDiscardConfirmModal(false)}
+                className="py-2.5 rounded-xl bg-slate-800 text-slate-200 font-bold text-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardLiveMatch}
+                className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs"
+              >
+                Sí, descartar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedCourtPlayer && !goalAssistModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
           <div className="w-full max-w-md bg-slate-900 border-2 border-[#7A1C24] rounded-3xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
@@ -1391,7 +1626,10 @@ export default function MatchTracker({
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  clearLiveBackup();
+                  if (typeof onClose === 'function') onClose();
+                }}
                 className="py-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 text-xs font-bold"
               >
                 Cerrar Banquillo

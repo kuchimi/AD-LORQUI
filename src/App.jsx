@@ -1684,7 +1684,7 @@ const currentFeaturedMatch = useMemo(() => {
                 <div className="my-5 flex items-center justify-between gap-3">
                   <div className="flex-1 text-center flex flex-col items-center">
                     <div className="w-16 h-16 rounded-2xl bg-[#F1F3F5] p-1.5 shadow-md mb-2 flex items-center justify-center">
-                      {activeHomeMatch?.isHome (
+                      {activeHomeMatch?.isHome ? (
                         <ClubCrest customLogoUrl={teamConfig.customLogoUrl} className="w-13 h-13" />
                       ) : (
                         <TeamBadge

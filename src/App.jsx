@@ -620,7 +620,7 @@ export default function App() {
     };
 
     latestMatchesList.forEach((m) => {
-      if (m.status !== "played") return;
+      if (m.status !== "played" || m.isFriendly) return;
       const oppKey = (m.opponent || "").trim().toUpperCase();
       if (!oppKey || oppKey === "DESCANSA") return;
       const gf = Number(m.gf) || 0;
@@ -679,7 +679,7 @@ export default function App() {
           nextMatchesList = matches.map((m) => (m.id === actaFinal.matchId ? { ...m, ...updatedPayload } : m));
         } else {
           const newPayload = {
-            round: actaFinal.jornada || "Amistoso",
+            round: actaFinal.jornada || "Jornada",
             opponent: actaFinal.rival,
             date: actaFinal.date || new Date().toISOString().split("T")[0],
             time: actaFinal.time || "",
@@ -693,6 +693,7 @@ export default function App() {
           nextMatchesList = [...matches, { id: created.id, ...newPayload }];
         }
       }
+
       const playersRef = collection(db, `${basePath}/players`);
       await Promise.all(
         actaFinal.players.map((liveP) => {
@@ -716,7 +717,8 @@ export default function App() {
         goals: Number(p.goals) || 0,
         assists: Number(p.assists) || 0,
         saves: Number(p.saves) || 0,
-        missedPasses: Number(p.missedPasses) || 0,
+        shotsTaken: Number(p.shotsTaken) || 0,
+        shotsOnTarget: Number(p.shotsOnTarget) || 0,
         yellowCards: Number(p.yellowCards) || 0,
         redCards: Number(p.redCards) || 0,
         note: (p.note || "").trim()
@@ -729,13 +731,22 @@ export default function App() {
         time: actaFinal.time || "",
         opponent: actaFinal.rival || "Rival",
         isHome: Boolean(actaFinal.isHome),
+        isFriendly: Boolean(actaFinal.isFriendly),
         gf: Number(actaFinal.homeScore) || 0,
         gc: Number(actaFinal.awayScore) || 0,
+        teamStats: actaFinal.teamStats || {
+          cornersConceded: 0,
+          cornersWon: 0,
+          shotsConceded: 0,
+          shotsOnTargetConceded: 0,
+          abpConceded: 0,
+          abpWon: 0
+        },
         playerStats: playerStatsPayload,
         createdAt: new Date().toISOString()
       });
 
-     if (!actaFinal.isFriendly) {
+      if (!actaFinal.isFriendly) {
         await syncStandingsFromAllResults(nextMatchesList, rivalResults);
         showToast("¡Acta guardada en Resultados, Plantilla, Estadísticas y Clasificación!");
       } else {
@@ -828,7 +839,8 @@ export default function App() {
     const played = sortedMatches.filter((m) => m.status === "played");
     return played.length > 0 ? played[played.length - 1] : null;
   }, [sortedMatches]);
-const currentFeaturedMatch = useMemo(() => {
+
+  const currentFeaturedMatch = useMemo(() => {
     const playable = sortedMatches.filter(
       (m) => (m.opponent || "").trim().toUpperCase() !== "DESCANSA"
     );
@@ -850,7 +862,8 @@ const currentFeaturedMatch = useMemo(() => {
     })[0];
   }, [sortedMatches]);
 
-  const activeHomeMatch = currentFeaturedMatch || activeHomeMatch;
+  const activeHomeMatch = currentFeaturedMatch;
+
   const recentForm = useMemo(() => {
     return sortedMatches
       .filter((m) => m.status === "played")
@@ -1984,7 +1997,7 @@ const currentFeaturedMatch = useMemo(() => {
           </div>
         )}
 
-       {activeTab === 'resultados' && (
+        {activeTab === 'resultados' && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
               <div>
@@ -2084,7 +2097,7 @@ const currentFeaturedMatch = useMemo(() => {
                         </span>
                         {m.venue && (
                           <span className={hasBg ? 'text-slate-300' : 'text-slate-400 truncate max-w-xs'}>
-                            • {m.venue}
+                            - {m.venue}
                           </span>
                         )}
                       </div>
@@ -3180,7 +3193,8 @@ function MatchStatsPanel({
         goals: Number(found?.goals) || 0,
         assists: Number(found?.assists) || 0,
         saves: Number(found?.saves) || 0,
-        missedPasses: Number(found?.missedPasses) || 0,
+        shotsTaken: Number(found?.shotsTaken) || 0,
+        shotsOnTarget: Number(found?.shotsOnTarget) || 0,
         yellowCards: Number(found?.yellowCards) || 0,
         redCards: Number(found?.redCards) || 0,
         note: found?.note || ""
@@ -3281,6 +3295,7 @@ function MatchStatsPanel({
 
   const handlePersist = async (e) => {
     e.preventDefault();
+    const existingDoc = sortedDocs.find((d) => d.id === selectedDocId);
     const payload = {
       round: round.trim() || "Jornada",
       date,
@@ -3289,6 +3304,14 @@ function MatchStatsPanel({
       isHome,
       gf: Number(gf) || 0,
       gc: Number(gc) || 0,
+      teamStats: existingDoc?.teamStats || {
+        cornersConceded: 0,
+        cornersWon: 0,
+        shotsConceded: 0,
+        shotsOnTargetConceded: 0,
+        abpConceded: 0,
+        abpWon: 0
+      },
       playerStats: rows
     };
     await onSaveMatchStats(payload, selectedDocId === "new" ? null : selectedDocId);
@@ -3297,6 +3320,24 @@ function MatchStatsPanel({
   const activePlayer = useMemo(
     () => rows.find((r) => r.id === activePlayerId) || null,
     [rows, activePlayerId]
+  );
+
+  const selectedMatchDoc = useMemo(
+    () => sortedDocs.find((d) => d.id === selectedDocId) || null,
+    [sortedDocs, selectedDocId]
+  );
+
+  const selectedTeamStats = useMemo(
+    () =>
+      selectedMatchDoc?.teamStats || {
+        cornersConceded: 0,
+        cornersWon: 0,
+        shotsConceded: 0,
+        shotsOnTargetConceded: 0,
+        abpConceded: 0,
+        abpWon: 0
+      },
+    [selectedMatchDoc]
   );
 
   const seasonTotals = useMemo(() => {
@@ -3309,7 +3350,8 @@ function MatchStatsPanel({
         goals: 0,
         assists: 0,
         saves: 0,
-        missedPasses: 0,
+        shotsTaken: 0,
+        shotsOnTarget: 0,
         yellowCards: 0,
         redCards: 0,
         secondsPlayed: 0,
@@ -3326,7 +3368,8 @@ function MatchStatsPanel({
           goals: 0,
           assists: 0,
           saves: 0,
-          missedPasses: 0,
+          shotsTaken: 0,
+          shotsOnTarget: 0,
           secondsPlayed: 0,
           yellowCards: 0,
           redCards: 0,
@@ -3335,7 +3378,8 @@ function MatchStatsPanel({
         current.goals += Number(ps.goals) || 0;
         current.assists += Number(ps.assists) || 0;
         current.saves += Number(ps.saves) || 0;
-        current.missedPasses += Number(ps.missedPasses) || 0;
+        current.shotsTaken += Number(ps.shotsTaken) || 0;
+        current.shotsOnTarget += Number(ps.shotsOnTarget) || 0;
         current.secondsPlayed += Number(ps.secondsPlayed) || 0;
         current.yellowCards += Number(ps.yellowCards) || 0;
         current.redCards += Number(ps.redCards) || 0;
@@ -3349,11 +3393,35 @@ function MatchStatsPanel({
     return [...map.values()].sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0));
   }, [players, sortedDocs]);
 
+  const seasonTeamTotals = useMemo(() => {
+    return sortedDocs.reduce(
+      (acc, d) => {
+        const ts = d.teamStats || {};
+        acc.cornersConceded += Number(ts.cornersConceded) || 0;
+        acc.cornersWon += Number(ts.cornersWon) || 0;
+        acc.shotsConceded += Number(ts.shotsConceded) || 0;
+        acc.shotsOnTargetConceded += Number(ts.shotsOnTargetConceded) || 0;
+        acc.abpConceded += Number(ts.abpConceded) || 0;
+        acc.abpWon += Number(ts.abpWon) || 0;
+        return acc;
+      },
+      {
+        cornersConceded: 0,
+        cornersWon: 0,
+        shotsConceded: 0,
+        shotsOnTargetConceded: 0,
+        abpConceded: 0,
+        abpWon: 0
+      }
+    );
+  }, [sortedDocs]);
+
   const STAT_FIELDS = [
     { key: "goals", label: "Goles", badge: "⚽" },
     { key: "assists", label: "Asistencias", badge: "👟" },
     { key: "saves", label: "Paradas", badge: "🧤" },
-    { key: "missedPasses", label: "Pase fallado", badge: "❌" },
+    { key: "shotsTaken", label: "Disp. realizado", badge: "🎯" },
+    { key: "shotsOnTarget", label: "Disp. a puerta", badge: "🥅" },
     { key: "secondsPlayed", label: "Tiempo jugado", badge: "⏱️" },
     { key: "yellowCards", label: "T. Amarilla", badge: "🟨" },
     { key: "redCards", label: "T. Roja", badge: "🟥" }
@@ -3387,7 +3455,8 @@ function MatchStatsPanel({
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.goals) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.assists) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.saves) || 0}</td>
-          <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.missedPasses) || 0}</td>
+          <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.shotsTaken) || 0}</td>
+          <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.shotsOnTarget) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.yellowCards) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(p.redCards) || 0}</td>
           <td style="text-align:center;font-weight:bold;border:1px solid #cbd5e1;padding:6px;">${formatTime(p.secondsPlayed)}</td>
@@ -3407,7 +3476,8 @@ function MatchStatsPanel({
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.goals) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.assists) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.saves) || 0}</td>
-          <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.missedPasses) || 0}</td>
+          <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.shotsTaken) || 0}</td>
+          <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.shotsOnTarget) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.yellowCards) || 0}</td>
           <td style="text-align:center;border:1px solid #cbd5e1;padding:6px;">${Number(t.redCards) || 0}</td>
           <td style="text-align:center;font-weight:bold;border:1px solid #cbd5e1;padding:6px;">${formatTime(t.secondsPlayed)}</td>
@@ -3424,8 +3494,13 @@ function MatchStatsPanel({
       <body>
         <table>
           <tr>
-            <td colspan="11" style="font-size:15px;font-weight:bold;background:#7A1C24;color:#F1F3F5;padding:10px;">
+            <td colspan="12" style="font-size:15px;font-weight:bold;background:#7A1C24;color:#F1F3F5;padding:10px;">
               ESTADISTICAS PARTIDO (${escapeHtml(matchTitle)}) — ${escapeHtml(teamName)}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="12" style="font-size:12px;font-weight:bold;background:#F1F3F5;color:#0f172a;padding:8px;border:1px solid #cbd5e1;">
+              Equipo: Córner recibido: ${selectedTeamStats.cornersConceded || 0} | Córner realizado: ${selectedTeamStats.cornersWon || 0} | Disparo recibido: ${selectedTeamStats.shotsConceded || 0} | Disparo a puerta recibido: ${selectedTeamStats.shotsOnTargetConceded || 0} | ABP recibidas: ${selectedTeamStats.abpConceded || 0} | ABP realizadas: ${selectedTeamStats.abpWon || 0}
             </td>
           </tr>
           <tr>
@@ -3434,7 +3509,8 @@ function MatchStatsPanel({
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Goles</th>
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Asistencias</th>
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Paradas</th>
-            <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Pases fallados</th>
+            <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Disp. realizados</th>
+            <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Disp. a puerta</th>
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">T. Amarilla</th>
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">T. Roja</th>
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Tiempo jugado</th>
@@ -3442,10 +3518,15 @@ function MatchStatsPanel({
             <th style="background:#561218;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Notas</th>
           </tr>
           ${matchRowsHtml}
-          <tr><td colspan="11" style="padding:8px;"></td></tr>
+          <tr><td colspan="12" style="padding:8px;"></td></tr>
           <tr>
-            <td colspan="11" style="font-size:15px;font-weight:bold;background:#561218;color:#F1F3F5;padding:10px;">
+            <td colspan="12" style="font-size:15px;font-weight:bold;background:#561218;color:#F1F3F5;padding:10px;">
               ACUMULADO DE TEMPORADA (${sortedDocs.length} partidos) — ${escapeHtml(teamName)}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="12" style="font-size:12px;font-weight:bold;background:#F1F3F5;color:#0f172a;padding:8px;border:1px solid #cbd5e1;">
+              Acumulado Equipo: Córner recibido: ${seasonTeamTotals.cornersConceded} | Córner realizado: ${seasonTeamTotals.cornersWon} | Disparo recibido: ${seasonTeamTotals.shotsConceded} | Disparo a puerta recibido: ${seasonTeamTotals.shotsOnTargetConceded} | ABP recibidas: ${seasonTeamTotals.abpConceded} | ABP realizadas: ${seasonTeamTotals.abpWon}
             </td>
           </tr>
           <tr>
@@ -3454,7 +3535,8 @@ function MatchStatsPanel({
             <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Goles</th>
             <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Asistencias</th>
             <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Paradas</th>
-            <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Pases fallados</th>
+            <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Disp. realizados</th>
+            <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Disp. a puerta</th>
             <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">T. Amarilla</th>
             <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">T. Roja</th>
             <th style="background:#7A1C24;color:#F1F3F5;padding:8px;border:1px solid #cbd5e1;">Tiempo jugado</th>
@@ -3631,6 +3713,45 @@ function MatchStatsPanel({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#F1F3F5] p-3 rounded-2xl border border-slate-200 text-xs">
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Córner rec.</span>
+              <strong className="text-sm font-black text-slate-900">
+                {selectedTeamStats.cornersConceded ?? 0}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Córner real.</span>
+              <strong className="text-sm font-black text-slate-900">
+                {selectedTeamStats.cornersWon ?? 0}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Disp. rec.</span>
+              <strong className="text-sm font-black text-slate-900">
+                {selectedTeamStats.shotsConceded ?? 0}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Disp. puerta rec.</span>
+              <strong className="text-sm font-black text-slate-900">
+                {selectedTeamStats.shotsOnTargetConceded ?? 0}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">ABP rec.</span>
+              <strong className="text-sm font-black text-slate-900">
+                {selectedTeamStats.abpConceded ?? 0}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">ABP real.</span>
+              <strong className="text-sm font-black text-slate-900">
+                {selectedTeamStats.abpWon ?? 0}
+              </strong>
+            </div>
+          </div>
+
           <div className="space-y-2.5">
             <p className="text-xs font-extrabold uppercase text-slate-500">
               Jugadores ({rows.length}) — Toca un jugador para editar contadores o nota
@@ -3665,8 +3786,11 @@ function MatchStatsPanel({
                     <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
                       🧤 {p.saves}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                      ❌ Pase {p.missedPasses}
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-indigo-700">
+                      🎯 {p.shotsTaken}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700">
+                      🥅 {p.shotsOnTarget}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-amber-700">
                       🟨 {p.yellowCards}
@@ -3703,6 +3827,33 @@ function MatchStatsPanel({
           <h3 className="text-base font-extrabold text-slate-900">
             Acumulado de Temporada ({sortedDocs.length} {sortedDocs.length === 1 ? "partido" : "partidos"})
           </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#F1F3F5] p-3 rounded-2xl border border-slate-200 text-xs">
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Córner rec.</span>
+              <strong className="text-sm font-black text-slate-900">{seasonTeamTotals.cornersConceded}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Córner real.</span>
+              <strong className="text-sm font-black text-slate-900">{seasonTeamTotals.cornersWon}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Disp. rec.</span>
+              <strong className="text-sm font-black text-slate-900">{seasonTeamTotals.shotsConceded}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">Disp. puerta rec.</span>
+              <strong className="text-sm font-black text-slate-900">{seasonTeamTotals.shotsOnTargetConceded}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">ABP rec.</span>
+              <strong className="text-sm font-black text-slate-900">{seasonTeamTotals.abpConceded}</strong>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-500 block">ABP real.</span>
+              <strong className="text-sm font-black text-slate-900">{seasonTeamTotals.abpWon}</strong>
+            </div>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
@@ -3711,7 +3862,8 @@ function MatchStatsPanel({
                   <th className="py-3 px-2 text-center">⚽</th>
                   <th className="py-3 px-2 text-center">👟</th>
                   <th className="py-3 px-2 text-center">🧤</th>
-                  <th className="py-3 px-2 text-center">❌Pase</th>
+                  <th className="py-3 px-2 text-center">🎯Disp.</th>
+                  <th className="py-3 px-2 text-center">🥅Puerta</th>
                   <th className="py-3 px-2 text-center">🟨</th>
                   <th className="py-3 px-2 text-center">🟥</th>
                   <th className="py-3 px-2 text-center">⏱️</th>
@@ -3727,7 +3879,8 @@ function MatchStatsPanel({
                     <td className="py-3 px-2 text-center font-bold">{t.goals}</td>
                     <td className="py-3 px-2 text-center font-bold">{t.assists}</td>
                     <td className="py-3 px-2 text-center font-bold">{t.saves}</td>
-                    <td className="py-3 px-2 text-center font-bold">{t.missedPasses}</td>
+                    <td className="py-3 px-2 text-center font-bold text-indigo-700">{t.shotsTaken}</td>
+                    <td className="py-3 px-2 text-center font-bold text-teal-700">{t.shotsOnTarget}</td>
                     <td className="py-3 px-2 text-center font-bold text-amber-700">{t.yellowCards}</td>
                     <td className="py-3 px-2 text-center font-bold text-rose-700">{t.redCards}</td>
                     <td className="py-3 px-2 text-center font-bold text-emerald-700 whitespace-nowrap">

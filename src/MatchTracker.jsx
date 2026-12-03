@@ -179,6 +179,7 @@ export default function MatchTracker({
 
   const initialDateTime = resolveMatchDateAndTime(detectedMatch);
 
+  const [isFriendly, setIsFriendly] = useState(initialBackup?.isFriendly ?? false);
   const [selectedMatchId, setSelectedMatchId] = useState(
     initialBackup?.selectedMatchId ?? detectedMatch?.id ?? ''
   );
@@ -195,7 +196,7 @@ export default function MatchTracker({
   const [matchTime, setMatchTime] = useState(initialBackup?.matchTime ?? initialDateTime.time);
 
   useEffect(() => {
-    if (initialBackup || !detectedMatch) return;
+    if (initialBackup || !detectedMatch || isFriendly) return;
     const dt = resolveMatchDateAndTime(detectedMatch);
     setSelectedMatchId(detectedMatch.id);
     setRivalName(detectedMatch.opponent);
@@ -203,7 +204,30 @@ export default function MatchTracker({
     setMatchRound(detectedMatch.round);
     setMatchDate(dt.date);
     setMatchTime(dt.time);
-  }, [detectedMatch, initialBackup]);
+  }, [detectedMatch, initialBackup, isFriendly]);
+
+  const handleToggleFriendly = () => {
+    setIsFriendly((prev) => {
+      const next = !prev;
+      if (next) {
+        setSelectedMatchId('');
+        setMatchRound('Amistoso');
+        setRivalName('');
+      } else if (detectedMatch) {
+        const dt = resolveMatchDateAndTime(detectedMatch);
+        setSelectedMatchId(detectedMatch.id);
+        setRivalName(detectedMatch.opponent);
+        setIsHomeMatch(detectedMatch.isHome);
+        setMatchRound(detectedMatch.round);
+        setMatchDate(dt.date);
+        setMatchTime(dt.time);
+      } else {
+        setMatchRound('Jornada 1');
+        setRivalName('RIVAL');
+      }
+      return next;
+    });
+  };
 
   const handleSelectCalendarMatch = (id) => {
     setSelectedMatchId(id);
@@ -330,6 +354,7 @@ export default function MatchTracker({
           LIVE_BACKUP_KEY,
           JSON.stringify({
             phase,
+            isFriendly,
             selectedMatchId,
             rivalName,
             isHomeMatch,
@@ -357,6 +382,7 @@ export default function MatchTracker({
     }
   }, [
     phase,
+    isFriendly,
     selectedMatchId,
     rivalName,
     isHomeMatch,
@@ -500,6 +526,10 @@ export default function MatchTracker({
   };
 
   const handleStartMatch = () => {
+    if (isFriendly && !rivalName.trim()) {
+      notify('Escribe el nombre del equipo rival para el amistoso');
+      return;
+    }
     const calledUp = roster.filter((p) => p.isCalledUp);
     const starters = calledUp.filter((p) => p.isStarter);
     if (starters.length !== STARTER_COUNT) {
@@ -768,7 +798,7 @@ export default function MatchTracker({
 
     return [
       `🏆 *ACTA DE PARTIDO - ${teamName}*`,
-      `📅 ${matchRound} (${formatDateES(matchDate)}${matchTime ? ` • ${matchTime} h` : ''})`,
+      `📅 ${isFriendly ? 'Amistoso' : matchRound} (${formatDateES(matchDate)}${matchTime ? ` • ${matchTime} h` : ''})`,
       `${resultEmoji}: *${teamName} ${ownScore} - ${rivalScore} ${rivalName}*`,
       `🔄 *Cambios:* ${subsUsed}/${MAX_SUBS}`,
       ``,
@@ -798,11 +828,12 @@ export default function MatchTracker({
     setSavingToFirebase(true);
     try {
       await onSaveLiveMatch({
-        matchId: selectedMatchId,
-        jornada: matchRound,
+        matchId: isFriendly ? null : selectedMatchId,
+        jornada: isFriendly ? 'Amistoso' : matchRound,
+        isFriendly,
         date: matchDate,
         time: matchTime,
-        rival: rivalName,
+        rival: rivalName.trim() || 'RIVAL',
         isHome: isHomeMatch,
         homeScore: ownScore,
         awayScore: rivalScore,
@@ -858,32 +889,89 @@ export default function MatchTracker({
           </div>
 
           <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-4 space-y-3">
-            <div className="bg-[#7A1C24]/25 border border-[#7A1C24] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl p-3">
               <div>
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#F1F3F5]">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Partido más cercano a la fecha • {matchRound}</span>
-                </div>
-                <p className="text-sm font-black text-[#F1F3F5] mt-0.5">
-                  {isHomeMatch ? `${teamName} vs ${rivalName}` : `${rivalName} vs ${teamName}`}
-                </p>
-                <p className="text-[11px] text-[#E2E6EA]/75">
-                  {formatDateES(matchDate)} {matchTime ? `• ${matchTime} h` : ''} • {isHomeMatch ? 'Jugamos en Casa' : 'Jugamos Fuera'}
-                </p>
+                <div className="text-xs font-black text-[#F1F3F5]">Partido Amistoso</div>
+                <div className="text-[11px] text-slate-400">No entra en la liga ni en la clasificación</div>
               </div>
-
-              <select
-                value={selectedMatchId}
-                onChange={(e) => handleSelectCalendarMatch(e.target.value)}
-                className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-[#F1F3F5] outline-none"
+              <button
+                type="button"
+                onClick={handleToggleFriendly}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition ${
+                  isFriendly ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                }`}
               >
-                {playableMatches.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.round} ({formatDateES(m.date)}): {m.opponent}
-                  </option>
-                ))}
-              </select>
+                {isFriendly ? 'AMISTOSO: SÍ' : 'AMISTOSO: NO'}
+              </button>
             </div>
+
+            {isFriendly ? (
+              <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3 space-y-2.5">
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-amber-300 mb-1">
+                    Rival del Amistoso
+                  </label>
+                  <input
+                    type="text"
+                    value={rivalName}
+                    onChange={(e) => setRivalName(e.target.value)}
+                    placeholder="Nombre del equipo rival"
+                    className="w-full bg-slate-950 border border-amber-400/50 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsHomeMatch(true)}
+                    className={`py-2 rounded-xl text-xs font-black border ${
+                      isHomeMatch
+                        ? 'bg-[#7A1C24] border-[#F1F3F5]/30 text-[#F1F3F5]'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    Jugamos en Casa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsHomeMatch(false)}
+                    className={`py-2 rounded-xl text-xs font-black border ${
+                      !isHomeMatch
+                        ? 'bg-[#7A1C24] border-[#F1F3F5]/30 text-[#F1F3F5]'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    Jugamos Fuera
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-[#7A1C24]/25 border border-[#7A1C24] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#F1F3F5]">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Partido más cercano a la fecha • {matchRound}</span>
+                  </div>
+                  <p className="text-sm font-black text-[#F1F3F5] mt-0.5">
+                    {isHomeMatch ? `${teamName} vs ${rivalName}` : `${rivalName} vs ${teamName}`}
+                  </p>
+                  <p className="text-[11px] text-[#E2E6EA]/75">
+                    {formatDateES(matchDate)} {matchTime ? `• ${matchTime} h` : ''} • {isHomeMatch ? 'Jugamos en Casa' : 'Jugamos Fuera'}
+                  </p>
+                </div>
+
+                <select
+                  value={selectedMatchId}
+                  onChange={(e) => handleSelectCalendarMatch(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-[#F1F3F5] outline-none"
+                >
+                  {playableMatches.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.round} ({formatDateES(m.date)}): {m.opponent}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -1012,7 +1100,7 @@ export default function MatchTracker({
                   className="text-left flex-1"
                 >
                   <div className="text-[10px] font-black text-slate-400 uppercase">
-                    {PERIODS[periodIndex]} • {matchRound}
+                    {PERIODS[periodIndex]} • {isFriendly ? 'Amistoso' : matchRound}
                   </div>
                   <div
                     className={`text-3xl font-black tabular-nums leading-none mt-1 ${
@@ -1617,7 +1705,7 @@ export default function MatchTracker({
         <div className="space-y-4">
           <div className="bg-slate-900 border border-[#7A1C24] rounded-2xl p-5 text-center space-y-2">
             <span className="text-xs font-black uppercase text-[#F1F3F5]">
-              Acta Final • {matchRound} {matchDate ? `• ${formatDateES(matchDate)}` : ''} {matchTime ? `(${matchTime} h)` : ''}
+              Acta Final • {isFriendly ? 'Amistoso' : matchRound} {matchDate ? `• ${formatDateES(matchDate)}` : ''} {matchTime ? `(${matchTime} h)` : ''}
             </span>
             <div className="flex items-center justify-center gap-4">
               <div className="flex-1 text-right font-black text-sm text-[#F1F3F5]">{teamName}</div>
@@ -1687,9 +1775,13 @@ export default function MatchTracker({
             >
               <Database className="w-5 h-5" />
               {savedSuccess
-                ? '¡GUARDADO EN RESULTADOS, PLANTILLA, ESTADÍSTICAS Y CLASIFICACIÓN!'
+                ? isFriendly
+                  ? '¡AMISTOSO GUARDADO (SIN SUMAR A LIGA)!'
+                  : '¡GUARDADO EN RESULTADOS, PLANTILLA, ESTADÍSTICAS Y CLASIFICACIÓN!'
                 : savingToFirebase
                 ? 'GUARDANDO...'
+                : isFriendly
+                ? 'GUARDAR AMISTOSO (SIN CLASIFICACIÓN)'
                 : 'GUARDAR ACTA Y ACTUALIZAR CLASIFICACIÓN'}
             </button>
 

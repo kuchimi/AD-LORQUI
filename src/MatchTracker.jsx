@@ -14,7 +14,6 @@ import {
   X,
   Flame,
   StickyNote,
-  Ban,
   ShieldAlert
 } from 'lucide-react';
 
@@ -22,7 +21,6 @@ const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v4';
 const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
 const STARTER_COUNT = 11;
 const HALF_DURATION_MIN = 45;
-const MAX_SUBS = 5;
 
 const PITCH_FORMATIONS = {
   '3-4-3': [
@@ -369,7 +367,6 @@ export default function MatchTracker({
   const [playerToSubOut, setPlayerToSubOut] = useState(null);
   const [playerToMove, setPlayerToMove] = useState(null);
 
-  // Nuevo flujo rápido: 'goal' -> elige goleador -> elige asistente; 'shotOnTarget' o 'shotTaken' -> elige tirador
   const [quickActionFlow, setQuickActionFlow] = useState(null);
   const [selectedScorer, setSelectedScorer] = useState(null);
 
@@ -694,38 +691,24 @@ export default function MatchTracker({
     }
   };
 
+  // Cambios libres: permite sacar a cualquier jugador en campo sin tope ni bloqueo de reingreso
   const startSubstitutionFlow = (player) => {
-    if (player.subbedOut) {
-      notify(`${player.name} ya fue sustituido y no puede volver a entrar`);
-      return;
-    }
-    if (subsUsed >= MAX_SUBS) {
-      notify(`Ya se han realizado los ${MAX_SUBS} cambios permitidos`);
-      return;
-    }
     setSelectedCourtPlayerId(null);
     setPlayerToMove(null);
     setPlayerToSubOut(player);
   };
 
+  // Cambios libres: permite entrar a cualquier jugador del banquillo sin tope ni bloqueo de reingreso
   const completeSubstitution = (benchPlayer) => {
     if (!playerToSubOut) return;
-    if (benchPlayer.subbedOut) {
-      notify(`${benchPlayer.name} ya salió sustituido y no puede reingresar`);
-      return;
-    }
-    if (subsUsed >= MAX_SUBS) {
-      notify(`Límite de ${MAX_SUBS} cambios alcanzado`);
-      return;
-    }
 
     const outId = playerToSubOut.id;
     const inId = benchPlayer.id;
 
     setMatchPlayers((prev) =>
       prev.map((p) => {
-        if (p.id === outId) return { ...p, onCourt: false, subbedOut: true };
-        if (p.id === inId) return { ...p, onCourt: true };
+        if (p.id === outId) return { ...p, onCourt: false, subbedOut: false };
+        if (p.id === inId) return { ...p, onCourt: true, subbedOut: false };
         return p;
       })
     );
@@ -967,7 +950,7 @@ export default function MatchTracker({
       setMatchPlayers((prev) =>
         prev.map((p) => {
           if (p.id === ev.outId) return { ...p, onCourt: true, subbedOut: false };
-          if (p.id === ev.inId) return { ...p, onCourt: false };
+          if (p.id === ev.inId) return { ...p, onCourt: false, subbedOut: false };
           return p;
         })
       );
@@ -993,7 +976,7 @@ export default function MatchTracker({
       `🏆 *ACTA DE PARTIDO - ${teamName}*`,
       `📅 ${isFriendly ? 'Amistoso' : matchRound} (${formatDateES(matchDate)}${matchTime ? ` • ${matchTime} h` : ''})`,
       `${resultEmoji}: *${teamName} ${ownScore} - ${rivalScore} ${rivalName}*`,
-      `🔄 *Cambios:* ${subsUsed}/${MAX_SUBS}`,
+      `🔄 *Cambios realizados:* ${subsUsed} (libres)`,
       `🚩 *Córners:* Realizados ${cornersWon} | Recibidos ${cornersConceded}`,
       `🎯 *Disparos recibidos:* ${shotsConceded} (a puerta: ${shotsOnTargetConceded})`,
       `📐 *Jugadas ABP:* Realizadas ${abpWon} | Recibidas ${abpConceded}`,
@@ -1077,7 +1060,7 @@ export default function MatchTracker({
               <div>
                 <h2 className="text-lg font-black text-[#F1F3F5] leading-tight">Modo Banquillo F11</h2>
                 <p className="text-[11px] text-[#E2E6EA]/75 font-bold">
-                  {teamName} • 2 partes × {halfDuration} min • Máx. {MAX_SUBS} cambios • {playableMatches.length} partidos
+                  {teamName} • 2 partes × {halfDuration} min • Cambios libres • {playableMatches.length} partidos
                 </p>
               </div>
             </div>
@@ -1374,10 +1357,8 @@ export default function MatchTracker({
 
             <div className="grid grid-cols-3 gap-1.5">
               <div className="py-2 px-2 rounded-xl bg-slate-950 border border-slate-800 flex flex-col items-center justify-center">
-                <span className="text-[9px] font-black uppercase text-slate-400">Cambios F11</span>
-                <span className="text-xs font-black text-[#F1F3F5]">
-                  {subsUsed} / {MAX_SUBS}
-                </span>
+                <span className="text-[9px] font-black uppercase text-slate-400">Cambios libres</span>
+                <span className="text-xs font-black text-emerald-400">{subsUsed}</span>
               </div>
 
               <button
@@ -1525,7 +1506,7 @@ export default function MatchTracker({
           {playerToSubOut && (
             <div className="bg-amber-500 text-slate-950 p-3 rounded-xl flex items-center justify-between gap-2">
               <span className="text-xs font-black">
-                Sale #{playerToSubOut.number} {playerToSubOut.name} (no podrá reentrar). Toca en el banquillo quién entra:
+                Sale #{playerToSubOut.number} {playerToSubOut.name}. Toca en el banquillo quién entra (cambios libres):
               </span>
               <button
                 type="button"
@@ -1727,13 +1708,8 @@ export default function MatchTracker({
                   <button
                     type="button"
                     onClick={() => startSubstitutionFlow(player)}
-                    disabled={player.subbedOut || subsUsed >= MAX_SUBS}
                     title="Cambiar jugador"
-                    className={`ml-2 p-2.5 rounded-xl shrink-0 ${
-                      player.subbedOut || subsUsed >= MAX_SUBS
-                        ? 'bg-slate-900 text-slate-600 cursor-not-allowed'
-                        : 'bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-300'
-                    }`}
+                    className="ml-2 p-2.5 rounded-xl shrink-0 bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-300 transition"
                   >
                     <ArrowLeftRight className="w-4 h-4" />
                   </button>
@@ -1749,17 +1725,14 @@ export default function MatchTracker({
                 <button
                   key={player.id}
                   type="button"
-                  disabled={Boolean(playerToSubOut && player.subbedOut)}
                   onClick={() => {
                     if (playerToSubOut) completeSubstitution(player);
                     else openPlayerActionModal(player);
                   }}
-                  className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left ${
-                    player.subbedOut
-                      ? 'bg-slate-950/40 border-slate-900 opacity-55'
-                      : playerToSubOut
-                      ? 'bg-amber-500/15 border-amber-400'
-                      : 'bg-slate-950/70 border-slate-800'
+                  className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left transition ${
+                    playerToSubOut
+                      ? 'bg-amber-500/15 border-amber-400 hover:bg-amber-500/25'
+                      : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -1768,14 +1741,8 @@ export default function MatchTracker({
                     </span>
                     <div className="min-w-0">
                       <span className="font-bold text-sm text-[#F1F3F5] block truncate">{player.name}</span>
-                      {player.subbedOut ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-black text-rose-400">
-                          <Ban className="w-3 h-3" /> Sustituido (no reentra)
-                        </span>
-                      ) : (
-                        player.note && (
-                          <span className="text-[10px] text-amber-300/90 block truncate">📝 "{player.note}"</span>
-                        )
+                      {player.note && (
+                        <span className="text-[10px] text-amber-300/90 block truncate">📝 "{player.note}"</span>
                       )}
                     </div>
                   </div>
@@ -1783,7 +1750,7 @@ export default function MatchTracker({
                     <span className="text-xs font-black tabular-nums text-slate-400">
                       {formatTime(player.secondsPlayed)}
                     </span>
-                    {playerToSubOut && !player.subbedOut && (
+                    {playerToSubOut && (
                       <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[11px] font-black">
                         ENTRAR
                       </span>
@@ -1950,9 +1917,8 @@ export default function MatchTracker({
               {selectedCourtPlayer.onCourt && (
                 <button
                   type="button"
-                  disabled={selectedCourtPlayer.subbedOut || subsUsed >= MAX_SUBS}
                   onClick={() => startSubstitutionFlow(selectedCourtPlayer)}
-                  className="py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-40"
+                  className="py-2.5 px-2 rounded-2xl bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1"
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" /> CAMBIO
                 </button>

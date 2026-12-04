@@ -25,6 +25,58 @@ const HALF_DURATION_MIN = 45;
 const MAX_SUBS = 5;
 
 const PITCH_FORMATIONS = {
+  '3-4-3': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'DFC', top: '74%', left: '75%' },
+    { label: 'DFC', top: '76%', left: '50%' },
+    { label: 'DFC', top: '74%', left: '25%' },
+    { label: 'MD', top: '49%', left: '84%' },
+    { label: 'MC', top: '53%', left: '61%' },
+    { label: 'MC', top: '53%', left: '39%' },
+    { label: 'MI', top: '49%', left: '16%' },
+    { label: 'ED', top: '24%', left: '80%' },
+    { label: 'DC', top: '18%', left: '50%' },
+    { label: 'EI', top: '24%', left: '20%' }
+  ],
+  '4-4-2': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'LD', top: '71%', left: '84%' },
+    { label: 'DFC', top: '75%', left: '62%' },
+    { label: 'DFC', top: '75%', left: '38%' },
+    { label: 'LI', top: '71%', left: '16%' },
+    { label: 'MD', top: '47%', left: '84%' },
+    { label: 'MC', top: '51%', left: '62%' },
+    { label: 'MC', top: '51%', left: '38%' },
+    { label: 'MI', top: '47%', left: '16%' },
+    { label: 'DC', top: '21%', left: '64%' },
+    { label: 'DC', top: '21%', left: '36%' }
+  ],
+  '4-3-3 Of.': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'LD', top: '72%', left: '84%' },
+    { label: 'DFC', top: '76%', left: '62%' },
+    { label: 'DFC', top: '76%', left: '38%' },
+    { label: 'LI', top: '72%', left: '16%' },
+    { label: 'MI', top: '44%', left: '70%' },
+    { label: 'MCD', top: '55%', left: '50%' },
+    { label: 'MI', top: '44%', left: '30%' },
+    { label: 'ED', top: '24%', left: '83%' },
+    { label: 'DC', top: '17%', left: '50%' },
+    { label: 'EI', top: '24%', left: '17%' }
+  ],
+  '3-5-2': [
+    { label: 'POR', top: '89%', left: '50%' },
+    { label: 'DFC', top: '74%', left: '75%' },
+    { label: 'DFC', top: '76%', left: '50%' },
+    { label: 'DFC', top: '74%', left: '25%' },
+    { label: 'CD', top: '48%', left: '86%' },
+    { label: 'MC', top: '46%', left: '64%' },
+    { label: 'MCD', top: '55%', left: '50%' },
+    { label: 'MC', top: '46%', left: '36%' },
+    { label: 'CI', top: '48%', left: '14%' },
+    { label: 'DC', top: '21%', left: '63%' },
+    { label: 'DC', top: '21%', left: '37%' }
+  ],
   '1-4-3-3': [
     { label: 'POR', top: '89%', left: '50%' },
     { label: 'LD', top: '71%', left: '84%' },
@@ -37,19 +89,6 @@ const PITCH_FORMATIONS = {
     { label: 'ED', top: '25%', left: '80%' },
     { label: 'DC', top: '17%', left: '50%' },
     { label: 'EI', top: '25%', left: '20%' }
-  ],
-  '1-4-4-2': [
-    { label: 'POR', top: '89%', left: '50%' },
-    { label: 'LD', top: '71%', left: '84%' },
-    { label: 'DFC', top: '75%', left: '62%' },
-    { label: 'DFC', top: '75%', left: '38%' },
-    { label: 'LI', top: '71%', left: '16%' },
-    { label: 'MD', top: '47%', left: '84%' },
-    { label: 'MC', top: '51%', left: '62%' },
-    { label: 'MC', top: '51%', left: '38%' },
-    { label: 'MI', top: '47%', left: '16%' },
-    { label: 'DC', top: '21%', left: '64%' },
-    { label: 'DC', top: '21%', left: '36%' }
   ],
   '1-4-2-3-1': [
     { label: 'POR', top: '89%', left: '50%' },
@@ -321,7 +360,7 @@ export default function MatchTracker({
   });
 
   const [pitchOrderIds, setPitchOrderIds] = useState(initialBackup?.pitchOrderIds || []);
-  const [formation, setFormation] = useState(initialBackup?.formation || '1-4-3-3');
+  const [formation, setFormation] = useState(initialBackup?.formation || '4-4-2');
   const [subsUsed, setSubsUsed] = useState(initialBackup?.subsUsed ?? 0);
 
   const [events, setEvents] = useState(initialBackup?.events || []);
@@ -329,7 +368,11 @@ export default function MatchTracker({
   const [playerNoteDraft, setPlayerNoteDraft] = useState('');
   const [playerToSubOut, setPlayerToSubOut] = useState(null);
   const [playerToMove, setPlayerToMove] = useState(null);
-  const [goalAssistModal, setGoalAssistModal] = useState(null);
+
+  // Nuevo flujo rápido: 'goal' -> elige goleador -> elige asistente; 'shotOnTarget' o 'shotTaken' -> elige tirador
+  const [quickActionFlow, setQuickActionFlow] = useState(null);
+  const [selectedScorer, setSelectedScorer] = useState(null);
+
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
   const [savingToFirebase, setSavingToFirebase] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(initialBackup?.savedSuccess ?? false);
@@ -349,8 +392,23 @@ export default function MatchTracker({
   const openPlayerActionModal = (player) => {
     setPlayerToSubOut(null);
     setPlayerToMove(null);
+    setQuickActionFlow(null);
+    setSelectedScorer(null);
     setSelectedCourtPlayerId(player.id);
     setPlayerNoteDraft(player.note || '');
+  };
+
+  const openQuickActionModal = (type) => {
+    setSelectedCourtPlayerId(null);
+    setPlayerToSubOut(null);
+    setPlayerToMove(null);
+    setSelectedScorer(null);
+    setQuickActionFlow(type);
+  };
+
+  const closeQuickActionModal = () => {
+    setQuickActionFlow(null);
+    setSelectedScorer(null);
   };
 
   const notify = (msg) => {
@@ -507,6 +565,8 @@ export default function MatchTracker({
     setSavedSuccess(false);
     setPlayerToSubOut(null);
     setPlayerToMove(null);
+    setQuickActionFlow(null);
+    setSelectedScorer(null);
     setPhase('setup');
     notify('Partido descartado. Listo para nueva convocatoria.');
   };
@@ -614,6 +674,8 @@ export default function MatchTracker({
     setSavedSuccess(false);
     setPlayerToSubOut(null);
     setPlayerToMove(null);
+    setQuickActionFlow(null);
+    setSelectedScorer(null);
     setPhase('live');
   };
 
@@ -753,14 +815,7 @@ export default function MatchTracker({
         },
         ...prev
       ]);
-      notify(`¡GOL de ${player.name}!`);
-    } else if (actionType === 'assist') {
-      setMatchPlayers((prev) => prev.map((p) => (p.id === player.id ? { ...p, assists: p.assists + 1 } : p)));
-      setEvents((prev) => [
-        { id: Date.now(), minuteStr: minLabel, type: 'assist', playerId: player.id, description: `👟 Asistencia de #${player.number} ${player.name}` },
-        ...prev
-      ]);
-      notify(`Asistencia sumada a ${player.name}`);
+      notify(`¡GOL de ${player.name}! (+1 tiro a puerta)`);
     } else if (actionType === 'save') {
       setMatchPlayers((prev) => prev.map((p) => (p.id === player.id ? { ...p, saves: p.saves + 1 } : p)));
       setEvents((prev) => [
@@ -778,11 +833,11 @@ export default function MatchTracker({
           minuteStr: minLabel,
           type: 'shotTaken',
           playerId: player.id,
-          description: `🎯 Disparo realizado de #${player.number} ${player.name}`
+          description: `❌ Tiro fuera de #${player.number} ${player.name}`
         },
         ...prev
       ]);
-      notify(`Disparo realizado de ${player.name}`);
+      notify(`Tiro fuera de ${player.name}`);
     } else if (actionType === 'shotOnTarget') {
       setMatchPlayers((prev) =>
         prev.map((p) =>
@@ -801,11 +856,11 @@ export default function MatchTracker({
           minuteStr: minLabel,
           type: 'shotOnTarget',
           playerId: player.id,
-          description: `🥅 Disparo a puerta realizado de #${player.number} ${player.name}`
+          description: `🎯 Tiro a puerta de #${player.number} ${player.name}`
         },
         ...prev
       ]);
-      notify(`Disparo a puerta realizado de ${player.name}`);
+      notify(`Tiro a puerta de ${player.name}`);
     } else if (actionType === 'yellowCard') {
       setMatchPlayers((prev) =>
         prev.map((p) => (p.id === player.id ? { ...p, yellowCards: (p.yellowCards || 0) + 1 } : p))
@@ -826,7 +881,7 @@ export default function MatchTracker({
       notify(`Roja para ${player.name}`);
     }
     setSelectedCourtPlayerId(null);
-    setGoalAssistModal(null);
+    closeQuickActionModal();
   };
 
   const handleSavePlayerNote = () => {
@@ -1001,7 +1056,7 @@ export default function MatchTracker({
   const isOvertime = countDownMode && periodSeconds > totalPeriodSeconds;
   const courtPlayers = matchPlayers.filter((p) => p.onCourt);
   const benchPlayers = matchPlayers.filter((p) => !p.onCourt);
-  const formationSlots = PITCH_FORMATIONS[formation] || PITCH_FORMATIONS['1-4-3-3'];
+  const formationSlots = PITCH_FORMATIONS[formation] || PITCH_FORMATIONS['4-4-2'];
 
   return (
     <div className="bg-slate-950 text-[#F1F3F5] rounded-3xl p-4 sm:p-6 shadow-2xl border border-[#E2E6EA]/15 max-w-2xl mx-auto select-none relative">
@@ -1407,7 +1462,37 @@ export default function MatchTracker({
               </div>
             </div>
 
+            {/* Botones rápidos: Gol, Tiro a puerta y Tiro fuera (Acción -> Jugador) */}
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => openQuickActionModal('goal')}
+                className="py-3 px-2 rounded-xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/30 font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition"
+              >
+                <span>⚽</span>
+                <span>GOL</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openQuickActionModal('shotOnTarget')}
+                className="py-3 px-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white border border-teal-400/30 font-black text-[11px] flex items-center justify-center gap-1 shadow-md active:scale-95 transition"
+              >
+                <span>🎯</span>
+                <span>TIRO A PUERTA</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openQuickActionModal('shotTaken')}
+                className="py-3 px-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white border border-indigo-400/30 font-black text-[11px] flex items-center justify-center gap-1 shadow-md active:scale-95 transition"
+              >
+                <span>❌</span>
+                <span>TIRO FUERA</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => (events.length > 0 ? deleteEvent(events[0]) : notify('Nada que deshacer'))}
@@ -1473,9 +1558,9 @@ export default function MatchTracker({
                 <span className="text-xs font-black uppercase text-[#F1F3F5]">
                   Campo F11 • Estadísticas ({courtPlayers.length}/{STARTER_COUNT})
                 </span>
-                <p className="text-[11px] text-slate-400">Toca cualquier jugador en el campo para anotar, mover o cambiar</p>
+                <p className="text-[11px] text-slate-400">Toca jugador para mover, cambiar, tarjetas o nota</p>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {Object.keys(PITCH_FORMATIONS).map((fmt) => (
                   <button
                     key={fmt}
@@ -1569,7 +1654,7 @@ export default function MatchTracker({
           <div className="bg-slate-900 border border-[#7A1C24]/40 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase text-[#F1F3F5]">En Campo ({courtPlayers.length})</span>
-              <span className="text-[11px] text-slate-400">Toca jugador para estadísticas y nota</span>
+              <span className="text-[11px] text-slate-400">Toca jugador para mover, cambiar o nota</span>
             </div>
 
             <div className="space-y-2">
@@ -1799,7 +1884,8 @@ export default function MatchTracker({
         </div>
       )}
 
-      {selectedCourtPlayer && !goalAssistModal && (
+      {/* Modal de jugador al tocarlo: sin Gol ni Asistencia, conservando resto de acciones y nota */}
+      {selectedCourtPlayer && !quickActionFlow && (
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
           <div className="w-full max-w-md bg-slate-900 border-2 border-[#7A1C24] rounded-3xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -1824,42 +1910,10 @@ export default function MatchTracker({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setGoalAssistModal(selectedCourtPlayer)}
-                className="col-span-2 py-3 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm flex items-center justify-center gap-2"
-              >
-                <span>⚽</span> GOL ({selectedCourtPlayer.goals || 0})
-              </button>
-
-              <button
-                type="button"
-                onClick={() => registerPlayerAction(selectedCourtPlayer, 'assist')}
-                className="py-2.5 px-2 rounded-2xl bg-blue-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
-              >
-                <span>👟 ASIST. ({selectedCourtPlayer.assists || 0})</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => registerPlayerAction(selectedCourtPlayer, 'save')}
-                className="py-2.5 px-2 rounded-2xl bg-cyan-700 text-white font-black text-xs flex flex-col items-center gap-0.5"
+                className="col-span-2 py-2.5 px-2 rounded-2xl bg-cyan-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
               >
                 <span>🧤 PARADA ({selectedCourtPlayer.saves || 0})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => registerPlayerAction(selectedCourtPlayer, 'shotTaken')}
-                className="py-2.5 px-2 rounded-2xl bg-indigo-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
-              >
-                <span>🎯 DISPARO REALIZADO ({selectedCourtPlayer.shotsTaken || 0})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => registerPlayerAction(selectedCourtPlayer, 'shotOnTarget')}
-                className="py-2.5 px-2 rounded-2xl bg-teal-600 text-white font-black text-xs flex flex-col items-center gap-0.5"
-              >
-                <span>🥅 DISPARO A PUERTA REAL. ({selectedCourtPlayer.shotsOnTarget || 0})</span>
               </button>
 
               <button
@@ -1929,39 +1983,108 @@ export default function MatchTracker({
         </div>
       )}
 
-      {goalAssistModal && (
+      {/* Modal rápido: Gol -> Goleador -> Asistente | Tiro a puerta -> Jugador | Tiro fuera -> Jugador */}
+      {quickActionFlow && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
           <div className="w-full max-w-md bg-slate-900 border-2 border-[#7A1C24] rounded-3xl p-5 space-y-4">
-            <div className="text-center">
-              <span className="text-xs font-black uppercase text-[#F1F3F5]">
-                ⚽ ¡Gol de #{goalAssistModal.number} {goalAssistModal.name}!
-              </span>
-              <h3 className="text-base font-black text-white mt-1">¿Quién dio la asistencia?</h3>
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="text-left">
+                <span className="text-[10px] font-black uppercase text-amber-300 block">
+                  {quickActionFlow === 'goal'
+                    ? selectedScorer
+                      ? `⚽ Gol de #${selectedScorer.number} ${selectedScorer.name}`
+                      : '⚽ Registrar Gol (+1 Tiro a puerta)'
+                    : quickActionFlow === 'shotOnTarget'
+                    ? '🎯 Registrar Tiro a puerta'
+                    : '❌ Registrar Tiro fuera'}
+                </span>
+                <h3 className="text-base font-black text-white mt-0.5">
+                  {quickActionFlow === 'goal'
+                    ? selectedScorer
+                      ? '¿Quién dio la asistencia?'
+                      : '¿Quién ha marcado?'
+                    : '¿Quién ha tirado?'}
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeQuickActionModal}
+                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {courtPlayers
-                .filter((p) => p.id !== goalAssistModal.id)
-                .map((teammate) => (
+            {quickActionFlow === 'goal' && !selectedScorer && (
+              <div className="grid grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto">
+                {courtPlayers.map((player) => (
                   <button
-                    key={teammate.id}
+                    key={player.id}
                     type="button"
-                    onClick={() => registerPlayerAction(goalAssistModal, 'goal', teammate)}
-                    className="p-3 rounded-xl bg-slate-950 hover:bg-[#7A1C24] border border-slate-800 text-left flex items-center gap-2"
+                    onClick={() => setSelectedScorer(player)}
+                    className="p-3 rounded-xl bg-slate-950 hover:bg-[#7A1C24] border border-slate-800 text-left flex items-center gap-2 transition"
                   >
-                    <span className="font-black text-xs text-[#F1F3F5]">#{teammate.number}</span>
-                    <span className="font-bold text-xs text-white truncate">{teammate.name}</span>
+                    <span className="font-black text-xs text-[#F1F3F5]">#{player.number}</span>
+                    <span className="font-bold text-xs text-white truncate">{player.name}</span>
                   </button>
                 ))}
-            </div>
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => registerPlayerAction(goalAssistModal, 'goal', null)}
-              className="w-full py-3.5 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm"
-            >
-              SIN ASISTENCIA
-            </button>
+            {quickActionFlow === 'goal' && selectedScorer && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 max-h-[45vh] overflow-y-auto">
+                  {courtPlayers
+                    .filter((p) => p.id !== selectedScorer.id)
+                    .map((teammate) => (
+                      <button
+                        key={teammate.id}
+                        type="button"
+                        onClick={() => registerPlayerAction(selectedScorer, 'goal', teammate)}
+                        className="p-3 rounded-xl bg-slate-950 hover:bg-[#7A1C24] border border-slate-800 text-left flex items-center gap-2 transition"
+                      >
+                        <span className="font-black text-xs text-[#F1F3F5]">#{teammate.number}</span>
+                        <span className="font-bold text-xs text-white truncate">{teammate.name}</span>
+                      </button>
+                    ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => registerPlayerAction(selectedScorer, 'goal', null)}
+                  className="w-full py-3.5 rounded-2xl bg-[#7A1C24] hover:bg-[#93222C] text-[#F1F3F5] border border-[#F1F3F5]/25 font-black text-sm"
+                >
+                  SIN ASISTENCIA
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedScorer(null)}
+                  className="w-full py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs"
+                >
+                  Cambiar goleador
+                </button>
+              </div>
+            )}
+
+            {(quickActionFlow === 'shotOnTarget' || quickActionFlow === 'shotTaken') && (
+              <div className="grid grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto">
+                {courtPlayers.map((player) => (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => registerPlayerAction(player, quickActionFlow)}
+                    className={`p-3 rounded-xl bg-slate-950 border border-slate-800 text-left flex items-center gap-2 transition ${
+                      quickActionFlow === 'shotOnTarget' ? 'hover:bg-teal-700' : 'hover:bg-indigo-700'
+                    }`}
+                  >
+                    <span className="font-black text-xs text-[#F1F3F5]">#{player.number}</span>
+                    <span className="font-bold text-xs text-white truncate">{player.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -10,7 +10,7 @@
   "icons": [
     {
       "src": "/escudo-512.png.png",
-      "sizes": "512x512",
+      "sizes": "400x400",
       "type": "image/png",
       "purpose": "any"
     }

@@ -9,7 +9,7 @@
   "theme_color": "#7A1C24",
   "icons": [
     {
-      "src": "/escudo-192.png",
+      "src": "/escudo-512.png.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"

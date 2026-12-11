@@ -8,14 +8,14 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/escudo.png",
+      "src": "/escudo-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
       "src": "/escudo.png",
-      "sizes": "512x512",
+      "sizes": "400x400",
       "type": "image/png",
       "purpose": "any"
     }

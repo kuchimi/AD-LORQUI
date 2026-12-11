@@ -1,1 +1,24 @@
-
+{
+  "name": "ADLORQUI",
+  "short_name": "ADLORQUI",
+  "description": "Aplicación oficial de ADLORQUI",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#7A1C24",
+  "icons": [
+    {
+      "src": "/escudo-512.png.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/escudo-512.png.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

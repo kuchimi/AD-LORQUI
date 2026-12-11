@@ -1,8 +1,8 @@
-const CACHE_NAME = "adlorqui-v3";
+const CACHE_NAME = "adlorqui-v4";
 const ASSETS_TO_CACHE = [
   "/",
   "/manifest.json",
-  "/escudo-512.png.png"
+  "/escudo.png"
 ];
 
 self.addEventListener("install", (event) => {

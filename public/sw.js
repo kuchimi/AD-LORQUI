@@ -4,7 +4,7 @@ const ASSETS_TO_CACHE = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/escudo-192.png",
+  "/escudo-512.png",
   "/escudo-512.png"
 ];
 

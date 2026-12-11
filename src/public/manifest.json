@@ -15,7 +15,7 @@
       "purpose": "any maskable"
     },
     {
-      "src": "/escudo-512.png.png,
+      "src": "/escudo-512.png.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

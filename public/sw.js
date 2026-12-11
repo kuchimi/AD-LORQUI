@@ -1,7 +1,6 @@
-const CACHE_NAME = "adlorqui-v2";
+const CACHE_NAME = "adlorqui-v3";
 const ASSETS_TO_CACHE = [
   "/",
-  "/index.html",
   "/manifest.json",
   "/escudo-512.png.png"
 ];

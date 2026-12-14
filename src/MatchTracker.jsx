@@ -14,12 +14,16 @@ import {
   X,
   Flame,
   StickyNote,
-  ShieldAlert
+  ShieldAlert,
+  Users,
+  History
 } from 'lucide-react';
 
 const LIVE_BACKUP_KEY = 'ad_lorqui_live_match_backup_v4';
+const LAST_CALLUP_KEY = 'ad_lorqui_last_callup_v1';
 const PERIODS = ['1ª Parte', 'Descanso', '2ª Parte', 'Final'];
 const STARTER_COUNT = 11;
+const MAX_OFFICIAL_CALLUP = 18;
 const HALF_DURATION_MIN = 45;
 
 const PITCH_FORMATIONS = {
@@ -137,6 +141,16 @@ const readLiveBackup = () => {
   }
 };
 
+const readLastCallup = () => {
+  try {
+    const raw = localStorage.getItem(LAST_CALLUP_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
 export default function MatchTracker({
   teamName = 'AD LORQUÍ',
   matches = [],
@@ -243,46 +257,12 @@ export default function MatchTracker({
     setMatchTime(dt.time);
   }, [detectedMatch, initialBackup, isFriendly]);
 
-  const handleToggleFriendly = () => {
-    setIsFriendly((prev) => {
-      const next = !prev;
-      if (next) {
-        setSelectedMatchId('');
-        setMatchRound('Amistoso');
-        setRivalName('');
-      } else if (detectedMatch) {
-        const dt = resolveMatchDateAndTime(detectedMatch);
-        setSelectedMatchId(detectedMatch.id);
-        setRivalName(detectedMatch.opponent);
-        setIsHomeMatch(detectedMatch.isHome);
-        setMatchRound(detectedMatch.round);
-        setMatchDate(dt.date);
-        setMatchTime(dt.time);
-      } else {
-        setMatchRound('Jornada 1');
-        setRivalName('RIVAL');
-      }
-      return next;
-    });
-  };
-
-  const handleSelectCalendarMatch = (id) => {
-    setSelectedMatchId(id);
-    const found = playableMatches.find((m) => m.id === id);
-    if (found) {
-      const dt = resolveMatchDateAndTime(found);
-      setRivalName(found.opponent);
-      setIsHomeMatch(found.isHome);
-      setMatchRound(found.round);
-      setMatchDate(dt.date);
-      setMatchTime(dt.time);
-    }
-  };
-
   const [roster, setRoster] = useState([]);
   useEffect(() => {
     setRoster((prev) => {
       const prevMap = new Map(prev.map((item) => [item.id, item]));
+      const maxInitialCallup = isFriendly ? players.length : MAX_OFFICIAL_CALLUP;
+
       return players.map((p, idx) => {
         const existing = prevMap.get(p.id);
         if (existing) {
@@ -298,12 +278,12 @@ export default function MatchTracker({
           number: p.number,
           name: p.name,
           position: p.position || 'Jugador',
-          isCalledUp: true,
+          isCalledUp: prev.length === 0 && idx < maxInitialCallup,
           isStarter: prev.length === 0 && idx < STARTER_COUNT
         };
       });
     });
-  }, [players]);
+  }, [players, isFriendly]);
 
   const initialElapsedFromBackup = useMemo(() => {
     if (!initialBackup || initialBackup.phase !== 'live') {
@@ -381,6 +361,71 @@ export default function MatchTracker({
   const allowBackNavigationRef = useRef(false);
   const lastActiveTimestampRef = useRef(Date.now());
 
+  const notify = (msg) => {
+    setBannerMsg(msg);
+    setTimeout(() => setBannerMsg(null), 3000);
+  };
+
+  const handleToggleFriendly = () => {
+    setIsFriendly((prev) => {
+      const next = !prev;
+      if (next) {
+        setSelectedMatchId('');
+        setMatchRound('Amistoso');
+        setRivalName('');
+        // En amistosos marcamos a toda la plantilla por defecto
+        setRoster((curr) => curr.map((p) => ({ ...p, isCalledUp: true })));
+        notify('Modo Amistoso: Todos los jugadores convocados sin límite');
+      } else {
+        // Al volver a partido oficial, recortamos a 18 manteniendo primero a los titulares
+        setRoster((curr) => {
+          const called = curr.filter((p) => p.isCalledUp);
+          if (called.length <= MAX_OFFICIAL_CALLUP) return curr;
+
+          const starters = called.filter((p) => p.isStarter);
+          const bench = called.filter((p) => !p.isStarter);
+          const allowedIds = new Set(
+            [...starters, ...bench].slice(0, MAX_OFFICIAL_CALLUP).map((p) => p.id)
+          );
+
+          return curr.map((p) => ({
+            ...p,
+            isCalledUp: allowedIds.has(p.id),
+            isStarter: allowedIds.has(p.id) ? p.isStarter : false
+          }));
+        });
+
+        if (detectedMatch) {
+          const dt = resolveMatchDateAndTime(detectedMatch);
+          setSelectedMatchId(detectedMatch.id);
+          setRivalName(detectedMatch.opponent);
+          setIsHomeMatch(detectedMatch.isHome);
+          setMatchRound(detectedMatch.round);
+          setMatchDate(dt.date);
+          setMatchTime(dt.time);
+        } else {
+          setMatchRound('Jornada 1');
+          setRivalName('RIVAL');
+        }
+        notify(`Modo Oficial: Convocatoria ajustada a máx. ${MAX_OFFICIAL_CALLUP} jugadores`);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectCalendarMatch = (id) => {
+    setSelectedMatchId(id);
+    const found = playableMatches.find((m) => m.id === id);
+    if (found) {
+      const dt = resolveMatchDateAndTime(found);
+      setRivalName(found.opponent);
+      setIsHomeMatch(found.isHome);
+      setMatchRound(found.round);
+      setMatchDate(dt.date);
+      setMatchTime(dt.time);
+    }
+  };
+
   const selectedCourtPlayer = useMemo(
     () => matchPlayers.find((p) => p.id === selectedCourtPlayerId) || null,
     [matchPlayers, selectedCourtPlayerId]
@@ -406,11 +451,6 @@ export default function MatchTracker({
   const closeQuickActionModal = () => {
     setQuickActionFlow(null);
     setSelectedScorer(null);
-  };
-
-  const notify = (msg) => {
-    setBannerMsg(msg);
-    setTimeout(() => setBannerMsg(null), 3000);
   };
 
   useEffect(() => {
@@ -605,13 +645,52 @@ export default function MatchTracker({
     notify(`${labelText} (${minLabel})`);
   };
 
+  // Control de convocatoria: máximo 18 en oficial, sin límite en amistoso
   const toggleCallUp = (id) => {
+    const currentCalledCount = roster.filter((p) => p.isCalledUp).length;
     setRoster((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
         const next = !p.isCalledUp;
+        if (next && !isFriendly && currentCalledCount >= MAX_OFFICIAL_CALLUP) {
+          notify(`Máximo ${MAX_OFFICIAL_CALLUP} convocados en partido oficial`);
+          return p;
+        }
         return { ...p, isCalledUp: next, isStarter: next ? p.isStarter : false };
       })
+    );
+  };
+
+  const handleSelectAllFriendly = () => {
+    if (!isFriendly) return;
+    setRoster((prev) => prev.map((p) => ({ ...p, isCalledUp: true })));
+    notify(`Toda la plantilla convocada (${roster.length} jugadores)`);
+  };
+
+  const handleApplyLastCallup = () => {
+    const saved = readLastCallup();
+    if (!saved || !Array.isArray(saved.calledUpIds) || saved.calledUpIds.length === 0) {
+      notify('Aún no hay ninguna convocatoria anterior guardada');
+      return;
+    }
+
+    const limit = isFriendly ? Number.POSITIVE_INFINITY : MAX_OFFICIAL_CALLUP;
+    const validCalledIds = saved.calledUpIds.slice(0, limit);
+    const calledSet = new Set(validCalledIds);
+    const starterSet = new Set(
+      (saved.starterIds || []).filter((id) => calledSet.has(id)).slice(0, STARTER_COUNT)
+    );
+
+    setRoster((prev) =>
+      prev.map((p) => ({
+        ...p,
+        isCalledUp: calledSet.has(p.id),
+        isStarter: starterSet.has(p.id)
+      }))
+    );
+
+    notify(
+      `Convocatoria anterior cargada (${validCalledIds.length} convocados, ${starterSet.size} titulares)`
     );
   };
 
@@ -635,10 +714,29 @@ export default function MatchTracker({
       return;
     }
     const calledUp = roster.filter((p) => p.isCalledUp);
+    if (!isFriendly && calledUp.length > MAX_OFFICIAL_CALLUP) {
+      notify(`En partido oficial solo pueden ir ${MAX_OFFICIAL_CALLUP} convocados`);
+      return;
+    }
+
     const starters = calledUp.filter((p) => p.isStarter);
     if (starters.length !== STARTER_COUNT) {
       notify(`Selecciona exactamente ${STARTER_COUNT} titulares para empezar`);
       return;
+    }
+
+    // Guardamos esta convocatoria como plantilla rápida para el próximo partido
+    try {
+      localStorage.setItem(
+        LAST_CALLUP_KEY,
+        JSON.stringify({
+          calledUpIds: calledUp.map((p) => p.id),
+          starterIds: starters.map((p) => p.id),
+          savedAt: Date.now()
+        })
+      );
+    } catch {
+      // Ignorar errores de cuota
     }
 
     setMatchPlayers(
@@ -691,14 +789,12 @@ export default function MatchTracker({
     }
   };
 
-  // Cambios libres: permite sacar a cualquier jugador en campo sin tope ni bloqueo de reingreso
   const startSubstitutionFlow = (player) => {
     setSelectedCourtPlayerId(null);
     setPlayerToMove(null);
     setPlayerToSubOut(player);
   };
 
-  // Cambios libres: permite entrar a cualquier jugador del banquillo sin tope ni bloqueo de reingreso
   const completeSubstitution = (benchPlayer) => {
     if (!playerToSubOut) return;
 
@@ -976,6 +1072,7 @@ export default function MatchTracker({
       `🏆 *ACTA DE PARTIDO - ${teamName}*`,
       `📅 ${isFriendly ? 'Amistoso' : matchRound} (${formatDateES(matchDate)}${matchTime ? ` • ${matchTime} h` : ''})`,
       `${resultEmoji}: *${teamName} ${ownScore} - ${rivalScore} ${rivalName}*`,
+      `👥 *Convocados:* ${matchPlayers.length} jugadores`,
       `🔄 *Cambios realizados:* ${subsUsed} (libres)`,
       `🚩 *Córners:* Realizados ${cornersWon} | Recibidos ${cornersConceded}`,
       `🎯 *Disparos recibidos:* ${shotsConceded} (a puerta: ${shotsOnTargetConceded})`,
@@ -1041,6 +1138,16 @@ export default function MatchTracker({
   const benchPlayers = matchPlayers.filter((p) => !p.onCourt);
   const formationSlots = PITCH_FORMATIONS[formation] || PITCH_FORMATIONS['4-4-2'];
 
+  const calledUpCount = roster.filter((p) => p.isCalledUp).length;
+  const startersCount = roster.filter((p) => p.isStarter).length;
+  const sortedSetupRoster = useMemo(() => {
+    return [...roster].sort((a, b) => {
+      if (a.isStarter !== b.isStarter) return a.isStarter ? -1 : 1;
+      if (a.isCalledUp !== b.isCalledUp) return a.isCalledUp ? -1 : 1;
+      return (Number(a.number) || 999) - (Number(b.number) || 999);
+    });
+  }, [roster]);
+
   return (
     <div className="bg-slate-950 text-[#F1F3F5] rounded-3xl p-4 sm:p-6 shadow-2xl border border-[#E2E6EA]/15 max-w-2xl mx-auto select-none relative">
       {bannerMsg && (
@@ -1060,7 +1167,7 @@ export default function MatchTracker({
               <div>
                 <h2 className="text-lg font-black text-[#F1F3F5] leading-tight">Modo Banquillo F11</h2>
                 <p className="text-[11px] text-[#E2E6EA]/75 font-bold">
-                  {teamName} • 2 partes × {halfDuration} min • Cambios libres • {playableMatches.length} partidos
+                  {teamName} • 2 partes × {halfDuration} min • {isFriendly ? 'Amistoso (Todos)' : `Máx. ${MAX_OFFICIAL_CALLUP} convocados`}
                 </p>
               </div>
             </div>
@@ -1079,7 +1186,11 @@ export default function MatchTracker({
             <div className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl p-3">
               <div>
                 <div className="text-xs font-black text-[#F1F3F5]">Partido Amistoso</div>
-                <div className="text-[11px] text-slate-400">No entra en la liga ni en la clasificación</div>
+                <div className="text-[11px] text-slate-400">
+                  {isFriendly
+                    ? 'Juegan todos sin límite de convocatoria ni suma en liga'
+                    : `Convocatoria limitada a ${MAX_OFFICIAL_CALLUP} jugadores`}
+                </div>
               </div>
               <button
                 type="button"
@@ -1187,73 +1298,121 @@ export default function MatchTracker({
           </div>
 
           <div className="bg-slate-900 border border-[#E2E6EA]/15 rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-black text-[#F1F3F5]">Convocatoria y Once Inicial</h3>
-                <p className="text-xs text-slate-400">Marca convocados y elige los {STARTER_COUNT} titulares</p>
+                <p className="text-xs text-slate-400">
+                  {isFriendly
+                    ? `Amistoso: convocados ${calledUpCount} de ${roster.length} jugadores`
+                    : `Elige hasta ${MAX_OFFICIAL_CALLUP} convocados y los ${STARTER_COUNT} titulares`}
+                </p>
               </div>
-              <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black">
-                Titulares:{' '}
-                <span
-                  className={
-                    roster.filter((p) => p.isStarter).length === STARTER_COUNT
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
-                  }
-                >
-                  {roster.filter((p) => p.isStarter).length}/{STARTER_COUNT}
-                </span>
+
+              <div className="flex items-center gap-1.5">
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black">
+                  Conv:{' '}
+                  <span
+                    className={
+                      isFriendly || calledUpCount === MAX_OFFICIAL_CALLUP
+                        ? 'text-emerald-400'
+                        : 'text-sky-400'
+                    }
+                  >
+                    {isFriendly ? calledUpCount : `${calledUpCount}/${MAX_OFFICIAL_CALLUP}`}
+                  </span>
+                </div>
+
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black">
+                  Once:{' '}
+                  <span
+                    className={
+                      startersCount === STARTER_COUNT ? 'text-emerald-400' : 'text-amber-400'
+                    }
+                  >
+                    {startersCount}/{STARTER_COUNT}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="space-y-2">
-              {roster.map((player) => (
-                <div
-                  key={player.id}
-                  className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
-                    player.isCalledUp
-                      ? 'bg-slate-950 border-slate-800'
-                      : 'bg-slate-950/30 border-slate-900 opacity-50'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleCallUp(player.id)}
-                    className="flex items-center gap-3 text-left flex-1"
-                  >
-                    <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center border ${
-                        player.isCalledUp
-                          ? 'bg-[#7A1C24] border-[#F1F3F5]/40 text-[#F1F3F5]'
-                          : 'border-slate-700 bg-slate-900'
-                      }`}
-                    >
-                      {player.isCalledUp && <Check className="w-4 h-4 stroke-[3]" />}
-                    </div>
-                    <span className="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-black text-[#F1F3F5] text-xs">
-                      #{player.number}
-                    </span>
-                    <div>
-                      <div className="font-bold text-[#F1F3F5] text-sm">{player.name}</div>
-                      <div className="text-[11px] text-slate-400">{player.position}</div>
-                    </div>
-                  </button>
+            {/* Botones rápidos de convocatoria */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleApplyLastCallup}
+                className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition"
+              >
+                <History className="w-3.5 h-3.5 text-amber-400" />
+                Copiar última convocatoria
+              </button>
 
-                  {player.isCalledUp && (
+              {isFriendly && (
+                <button
+                  type="button"
+                  onClick={handleSelectAllFriendly}
+                  className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-black text-amber-300 flex items-center gap-1.5 transition"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  Convocar a todos ({roster.length})
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {sortedSetupRoster.map((player) => {
+                const isBlockedByLimit =
+                  !player.isCalledUp && !isFriendly && calledUpCount >= MAX_OFFICIAL_CALLUP;
+
+                return (
+                  <div
+                    key={player.id}
+                    className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
+                      player.isCalledUp
+                        ? 'bg-slate-950 border-slate-800'
+                        : isBlockedByLimit
+                        ? 'bg-slate-950/20 border-slate-900 opacity-35'
+                        : 'bg-slate-950/30 border-slate-900 opacity-55'
+                    }`}
+                  >
                     <button
                       type="button"
-                      onClick={() => toggleStarter(player.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase transition ${
-                        player.isStarter
-                          ? 'bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/30'
-                          : 'bg-slate-800 text-slate-300'
-                      }`}
+                      onClick={() => toggleCallUp(player.id)}
+                      className="flex items-center gap-3 text-left flex-1"
                     >
-                      {player.isStarter ? 'Titular' : 'Banquillo'}
+                      <div
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center border ${
+                          player.isCalledUp
+                            ? 'bg-[#7A1C24] border-[#F1F3F5]/40 text-[#F1F3F5]'
+                            : 'border-slate-700 bg-slate-900'
+                        }`}
+                      >
+                        {player.isCalledUp && <Check className="w-4 h-4 stroke-[3]" />}
+                      </div>
+                      <span className="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-black text-[#F1F3F5] text-xs">
+                        #{player.number}
+                      </span>
+                      <div>
+                        <div className="font-bold text-[#F1F3F5] text-sm">{player.name}</div>
+                        <div className="text-[11px] text-slate-400">{player.position}</div>
+                      </div>
                     </button>
-                  )}
-                </div>
-              ))}
+
+                    {player.isCalledUp && (
+                      <button
+                        type="button"
+                        onClick={() => toggleStarter(player.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase transition ${
+                          player.isStarter
+                            ? 'bg-[#7A1C24] text-[#F1F3F5] border border-[#F1F3F5]/30'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {player.isStarter ? 'Titular' : 'Banquillo'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -2069,6 +2228,8 @@ export default function MatchTracker({
               <div className="flex-1 text-left font-black text-sm text-slate-300">{rivalName}</div>
             </div>
             <div className="pt-2 flex flex-wrap justify-center gap-2 text-[11px] font-bold text-slate-300">
+              <span>Convocados: {matchPlayers.length}</span>
+              <span>•</span>
               <span>Córners: {cornersWon} real. / {cornersConceded} rec.</span>
               <span>•</span>
               <span>Disp. rec.: {shotsConceded} ({shotsOnTargetConceded} a puerta)</span>

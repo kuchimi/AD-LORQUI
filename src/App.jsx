@@ -3180,28 +3180,45 @@ function MatchStatsPanel({
     [matchStatsList]
   );
 
-  const buildInitialPlayerStats = (sourceStats = []) => {
-    const mapById = new Map(sourceStats.map((s) => [s.id, s]));
-    return players.map((p) => {
-      const found = mapById.get(p.id);
-      return {
+const buildInitialPlayerStats = (sourceStats = [], isNewMatch = false) => {
+    if (isNewMatch || !sourceStats || sourceStats.length === 0) {
+      return players.map((p) => ({
         id: p.id,
         number: p.number,
         name: p.name,
         position: p.position || "Jugador",
-        secondsPlayed: Number(found?.secondsPlayed) || 0,
-        goals: Number(found?.goals) || 0,
-        assists: Number(found?.assists) || 0,
-        saves: Number(found?.saves) || 0,
-        shotsTaken: Number(found?.shotsTaken) || 0,
-        shotsOnTarget: Number(found?.shotsOnTarget) || 0,
-        yellowCards: Number(found?.yellowCards) || 0,
-        redCards: Number(found?.redCards) || 0,
-        note: found?.note || ""
+        secondsPlayed: 0,
+        goals: 0,
+        assists: 0,
+        saves: 0,
+        shotsTaken: 0,
+        shotsOnTarget: 0,
+        yellowCards: 0,
+        redCards: 0,
+        note: ""
+      }));
+    }
+
+    const playersById = new Map(players.map((p) => [p.id, p]));
+    return sourceStats.map((found) => {
+      const basePlayer = playersById.get(found.id);
+      return {
+        id: found.id,
+        number: basePlayer?.number ?? found.number,
+        name: basePlayer?.name ?? found.name,
+        position: basePlayer?.position ?? found.position ?? "Jugador",
+        secondsPlayed: Number(found.secondsPlayed) || 0,
+        goals: Number(found.goals) || 0,
+        assists: Number(found.assists) || 0,
+        saves: Number(found.saves) || 0,
+        shotsTaken: Number(found.shotsTaken) || 0,
+        shotsOnTarget: Number(found.shotsOnTarget) || 0,
+        yellowCards: Number(found.yellowCards) || 0,
+        redCards: Number(found.redCards) || 0,
+        note: found.note || ""
       };
     });
   };
-
   const [selectedDocId, setSelectedDocId] = useState(sortedDocs[0]?.id || "new");
   const [round, setRound] = useState(sortedDocs[0]?.round || nextMatchConfig?.round || "Jornada 1");
   const [date, setDate] = useState(sortedDocs[0]?.date || nextMatchConfig?.date || "");
